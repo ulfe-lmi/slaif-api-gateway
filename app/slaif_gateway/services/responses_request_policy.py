@@ -2569,6 +2569,17 @@ class ResponsesRequestPolicy:
             elif pending and not (
                 item_type in (None, "message") and item.get("role") == "assistant"
             ):
+                if (
+                    codex_tool_call_bindings is not None
+                    and self._codex_spec.codex_tool_history_mode == MODE_POSITIONAL_UPDATES
+                    and item_type in (None, "message")
+                    and item.get("role") == "user"
+                ):
+                    # Interrupted/steered client history can record user input
+                    # before the pending tool's result. Preserve that order;
+                    # the result must still match one preceding call, and
+                    # completeness below plus replay ownership remain required.
+                    continue
                 if codex_tool_call_bindings is not None and (
                     item_type == "additional_tools"
                     or (
@@ -2581,8 +2592,8 @@ class ResponsesRequestPolicy:
                     # pinned removal-notice metadata do not rebind the
                     # pending call (it stays bound to the identity active
                     # at its own position), so they may sit between a call
-                    # and its output.  Ordinary user/developer input and
-                    # compaction remain blocked while pending.
+                    # and its output. Ordinary system/developer instructions
+                    # and compaction remain blocked while pending.
                     continue
                 _raise(
                     f"input[{index}]",

@@ -1417,6 +1417,16 @@ destination still requires its normal permissions, capabilities and admission. T
 parallel-generation preference does not invalidate prior parallel history.
 No history is reordered, repaired, dropped or synthesized.
 
+The explicit positional-update client profile additionally accepts user input
+between a call and its later matching result, including interrupted retries.
+Native, portable and preserve transports retain that chronology and the
+original call binding. Full-request completeness and same-key HMAC ownership
+remain required; cancellation text grants no authority. System/developer
+instructions and compaction remain boundaries for pending calls, apart from
+the already-validated declaration metadata exception. Legacy profiles keep
+their existing user-input boundary. See
+[interrupted positional tool history](responses-compatibility.md#interrupted-positional-tool-history).
+
 
 The opt-in correction for encoded image estimates and bounded native-vLLM
 Chat video input is described in [media input estimation](media-input-estimation.md).

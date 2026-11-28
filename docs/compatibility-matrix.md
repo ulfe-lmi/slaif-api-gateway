@@ -45,6 +45,12 @@ Bounded context is normalized to labeled user data for all adapters; it
 neither completes a pending call nor creates replay authority. Original
 key/route grants remain required even for context-only requests.
 
+The same explicit positional-history mode supports
+[interrupted retries with interleaved user input](responses-compatibility.md#interrupted-positional-tool-history).
+Call/result completeness, historical identity and same-key ownership remain
+enforced, and adapters preserve chronology. Synthetic regression and
+PostgreSQL/mock-provider coverage do not imply broader live qualification.
+
 Fully gated Codex routes additionally support explicit top-level
 `codex_context_admission="upstream"` for qualified backends that validate actual
 context and clip generation. Omission retains `gateway_estimate` admission.
