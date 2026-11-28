@@ -545,11 +545,15 @@ def _run_rev_create_subprocess(
     migrated_postgres_url: str,
     profile_path: Path,
     combo: str | None = None,
+    *,
+    deployed_output_budget: bool = False,
 ) -> dict[str, object]:
     script = Path(__file__).with_name("_key_create_client_use_rev16_script.py")
     args = [str(script), migrated_postgres_url, str(profile_path)]
-    if combo is not None:
-        args.append(combo)
+    if combo is not None or deployed_output_budget:
+        args.append(combo or "none")
+    if deployed_output_budget:
+        args.append("deployed-output-budget")
     completed = subprocess.run(
         [
             sys.executable,
@@ -572,6 +576,24 @@ def _expected_pin_for_profile_file(profile_path: Path) -> dict[str, str]:
         "version": module.module_version,
         "fixture_sha256": module.fixture_sha256,
     }
+
+
+def test_gui_create_codex_with_current_route_output_policy(
+    migrated_postgres_url: str, tmp_path: Path
+) -> None:
+    """Actual authenticated GUI POST with active rev16 and deployed 64K/128K budgets."""
+    rev16 = tmp_path / "codex-0.167.1.json"
+    rev16.write_bytes(_PACKAGED_01671.read_bytes())
+    emails_before = _count(migrated_postgres_url, EmailDelivery)
+    outcome = _run_rev_create_subprocess(
+        migrated_postgres_url, rev16, deployed_output_budget=True
+    )
+    assert outcome["status"] == 200, outcome
+    assert outcome["key_count"] == 1
+    assert outcome["responses_policy"]["client_module"] == _expected_pin_for_profile_file(rev16)
+    assert outcome["responses_policy"]["allowed_local_tool_types"] == ["function", "custom"]
+    assert set(outcome["allowed_endpoints"]) == {"/v1/models", "/v1/responses"}
+    assert _count(migrated_postgres_url, EmailDelivery) == emails_before
 
 
 def test_gui_create_codex_under_active_rev16_profile(migrated_postgres_url: str, tmp_path: Path) -> None:

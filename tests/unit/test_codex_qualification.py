@@ -1068,8 +1068,43 @@ async def test_padded_routes_keep_conservative_registered_client_artifacts(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    "profile_id,context",
+    [
+        ("qwen3.8-27b-a100-codex-0.162-v1", 393216),
+        ("qwen3.8-27b-v100-codex-0.162-v1", 400000),
+        ("qwen3.8-27b-rtx3090-codex-0.162-v1", 150000),
+    ],
+)
+async def test_current_qwen_output_policy_preserves_frozen_client_artifacts(profile_id, context):
+    """Runtime output policy can grow without rewriting historical client DATA."""
+    from slaif_gateway.services.codex_profile_registry import get_codex_profile
+
+    profile = get_codex_profile(profile_id)
+    original = render_codex_profile("https://gateway.example/v1", profile_id)
+    route = _registered_qwen_route(profile)
+    route.capabilities["codex_limits"] = {
+        "context_window_tokens": context,
+        "default_max_output_tokens": 64000,
+        "max_output_tokens": 128000,
+    }
+    before = copy.deepcopy(route.capabilities)
+    service = _service(
+        [route], provider="synthetic", provider_kind="openai_compatible",
+        upstream_model=profile.upstream_model,
+    )
+    result = await service.ready_responses_profile(qualification_profile=profile_id, now=NOW)
+    assert result.ready and result.profile_id == profile_id
+    assert result.real_provider_e2e is False
+    assert route.capabilities == before
+    assert render_codex_profile("https://gateway.example/v1", profile_id) == original
+    assert profile.default_max_output_tokens == 8192
+    assert profile.max_output_tokens == 16384
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "change",
-    ["smaller_context", "smaller_default", "smaller_maximum", "oversized_default", "missing_gate"],
+    ["smaller_context", "smaller_default", "smaller_maximum", "invalid_route_default", "missing_gate"],
 )
 async def test_conservative_profile_readiness_keeps_limits_and_capability_boundaries(change):
     from slaif_gateway.services.codex_profile_registry import get_codex_profile
@@ -1083,9 +1118,9 @@ async def test_conservative_profile_readiness_keeps_limits_and_capability_bounda
         limits["default_max_output_tokens"] -= 1
     elif change == "smaller_maximum":
         limits["max_output_tokens"] -= 1
-    elif change == "oversized_default":
+    elif change == "invalid_route_default":
         limits["max_output_tokens"] *= 2
-        limits["default_max_output_tokens"] = profile.max_output_tokens + 1
+        limits["default_max_output_tokens"] = limits["max_output_tokens"] + 1
     else:
         limits["context_window_tokens"] *= 2
         route.capabilities["responses"]["codex_client_tools"] = False
@@ -1094,5 +1129,9 @@ async def test_conservative_profile_readiness_keeps_limits_and_capability_bounda
         upstream_model=profile.upstream_model,
     ).inspect(now=NOW))[0]
     assert not result.ready
-    expected = "codex_gates_incomplete" if change == "missing_gate" else "codex_limits_mismatch"
+    expected = (
+        "codex_gates_incomplete" if change == "missing_gate"
+        else "codex_limits_invalid" if change == "invalid_route_default"
+        else "codex_limits_mismatch"
+    )
     assert expected in result.reason_codes

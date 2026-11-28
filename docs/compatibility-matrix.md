@@ -1,5 +1,11 @@
 # Compatibility Matrix
 
+Codex qualification readiness preserves frozen client catalogs while checking
+current route allowances. A route default may exceed the historical client's
+maximum requested output when it fits the current route maximum; see the
+[Responses readiness contract](responses-compatibility.md). This changes GUI
+key-creation readiness, not runtime forwarding or backend capacity.
+
 The route editor's **Enable Codex** control configures explicit access through
 the existing generic upstream adapter; it does not confer model qualification
 or key permissions. It reuses imported pricing, preserves advanced accounting,

@@ -753,11 +753,13 @@ def _route_capability_reasons(
         # Profiles are conservative client requirements, not an instruction to
         # advertise the gateway's (possibly padded) estimation ceiling. A route
         # may provide more headroom without changing the immutable catalog.
-        # Its injected default must still fit the profile's output envelope.
+        # The injected default belongs to current route policy, not the
+        # frozen client request envelope. parse_codex_route_limits already
+        # requires default <= route maximum; the route must still provide
+        # the minimum context/default/maximum required by this profile.
         if (
             limits.context_window_tokens < profile.context_window_tokens
             or limits.default_max_output_tokens < profile.default_max_output_tokens
-            or limits.default_max_output_tokens > profile.max_output_tokens
             or limits.max_output_tokens < profile.max_output_tokens
         ):
             reasons.append("codex_limits_mismatch")
