@@ -58,6 +58,12 @@ authorize a real provider call. See
 
 ## Endpoint Support
 
+The explicitly selected Codex positional-history profile preserves
+[interrupted tool history](responses-compatibility.md#interrupted-positional-tool-history)
+when user input precedes an existing call's matching result. Exact linkage,
+complete results and same-key replay ownership remain required. This does not
+relax ordinary Responses or legacy client profiles.
+
 | Endpoint | Status | Auth | Quota/accounting | Streaming | Test coverage |
 | --- | --- | --- | --- | --- | --- |
 | `GET /v1/models` | Implemented | Required | No usage charge; model visibility is filtered by key policy and enabled routes | Not applicable | Unit and integration coverage for model catalog visibility |

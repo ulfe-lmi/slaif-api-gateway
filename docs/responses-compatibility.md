@@ -624,8 +624,13 @@ may precede their results, and results may finish in either order; calls/results
 are paired by call ID and kind, never by adjacency. This also applies when the
 current request disables parallel generation: prior parallel history remains
 valid. Validated reasoning and assistant commentary remain in their original
-positions. Every pending call must resolve before new user/system/developer
-input, a declaration boundary, or compaction. All history remains subject to
+positions. Legacy profiles require pending calls to resolve before new user
+input. The explicit positional-update mode additionally preserves interleaved
+user messages with later matching results, as described under
+[interrupted positional tool history](#interrupted-positional-tool-history).
+Ordinary system/developer instructions and compaction still require resolved
+calls; validated positional declaration metadata keeps its existing exception.
+All history remains subject to
 the existing input-item/byte ceilings and per-call HMAC ownership checks.
 Function output is a bounded string. For the pinned Code Mode `functions.exec`
 path, custom output may also be its bounded exact list of `input_text` parts.
@@ -1588,3 +1593,27 @@ This covers Responses create and already-gated Codex compaction; the ordinary
 input-token-count contract is unchanged. Frozen profiles and ordinary
 Responses remain strict. Rebuild/drain/restart the engine; no preset digest,
 key material, key-pin, schema, route setting or quota change is required.
+
+### Interrupted positional tool history
+
+The explicit `positional_updates` history mode (shipped revision-16 preset)
+accepts `call -> user message -> matching result` history. A user can steer or
+interrupt a running tool before Codex records its cancellation result. Multiple
+user messages and pending calls are allowed, but every call must still have
+exactly one later result of the correct kind and identity in the same request.
+The gateway preserves chronological order; it never moves a result, discards
+input, fabricates completion, or treats words such as "aborted by user" as
+authority. Ordinary system/developer instructions and compaction remain pending
+call boundaries. The named-context exception remains unchanged.
+
+Call/result IDs remain bounded and unique, declaration-at-call bindings remain
+immutable, and replay still requires the existing same-key HMAC ownership
+verification before admission/provider work. Missing, orphan, duplicate,
+wrong-kind, and result-before-call histories remain rejected. Profiles without
+the positional feature and ordinary Responses keep their existing behavior.
+
+This engine correction needs no preset revision/digest, key rotation/pin,
+schema, route or quota change. It does not recover missing replay references.
+Evidence covers synthetic sequencing and adapter-consumer tests plus real
+PostgreSQL replay/accounting with mocked provider HTTP; it is not a broader
+Codex or live-backend qualification claim.

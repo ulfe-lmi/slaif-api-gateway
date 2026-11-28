@@ -703,11 +703,13 @@ async def _seed_owned_reference(
     return key, route
 
 
+@pytest.mark.parametrize("interleaved_user", [False, True])
 @pytest.mark.asyncio
 async def test_group_a_other_key_reference_denied_before_route(
     async_test_session: AsyncSession,
     rev16_client_module: object,
     monkeypatch: pytest.MonkeyPatch,
+    interleaved_user: bool,
 ) -> None:
     """A matching HMAC row owned by another key still denies (404) the caller.
 
@@ -761,6 +763,8 @@ async def test_group_a_other_key_reference_denied_before_route(
         call("read", f"call_226b_{suffix}", id_=f"fc_226b_{suffix}"),
         {**out(f"call_226b_{suffix}"), "name": "read", "namespace": "mcp__codex_apps__space"},
     ]
+    if interleaved_user:
+        body["input"].insert(2, user("synthetic interruption"))
 
     timeline: list[str] = []
     extracted: list[CodexReplayRequestCandidate] = []
@@ -940,12 +944,14 @@ async def test_group_a_idless_owned_candidate_passes_deferred_verification(
 
 
 @pytest.mark.parametrize("mode", ["unowned", "other-key"])
+@pytest.mark.parametrize("interleaved_user", [False, True])
 @pytest.mark.asyncio
 async def test_group_a_idless_negatives_denied_before_quota_and_provider(
     async_test_session: AsyncSession,
     rev16_client_module: object,
     monkeypatch: pytest.MonkeyPatch,
     mode: str,
+    interleaved_user: bool,
 ) -> None:
     """ID-less deferred verification still denies unowned and other-key calls.
 
@@ -1013,6 +1019,8 @@ async def test_group_a_idless_negatives_denied_before_quota_and_provider(
         call("read", f"call_226b_{suffix}"),  # ID omitted
         out(f"call_226b_{suffix}"),
     ]
+    if interleaved_user:
+        body["input"].insert(2, user("synthetic interruption"))
 
     timeline: list[str] = []
 
@@ -1527,7 +1535,9 @@ def _route_probe(route_id: uuid.UUID, provider: str, capabilities: dict):
 
 @pytest.mark.parametrize("kind", sorted(_SUCCESS_KINDS))
 @pytest.mark.parametrize("historical_other_route", [False, True])
-@pytest.mark.parametrize("output_identity", [False, True])
+@pytest.mark.parametrize(
+    "output_identity,interleaved_user", [(False, False), (True, False), (False, True)]
+)
 @pytest.mark.asyncio
 async def test_group_b_owned_history_success_settles_through_real_workflow(
     async_test_session: AsyncSession,
@@ -1536,6 +1546,7 @@ async def test_group_b_owned_history_success_settles_through_real_workflow(
     kind: str,
     historical_other_route: bool,
     output_identity: bool,
+    interleaved_user: bool,
 ) -> None:
     """Every adapter family replays the same removed owned history.
 
@@ -1624,6 +1635,9 @@ async def test_group_b_owned_history_success_settles_through_real_workflow(
     body["model"] = "synthetic-codex-model"
     body["store"] = False
     body["input"] = _success_items()
+    if interleaved_user:
+        body["input"][2]["output"] = "aborted by user"
+        body["input"].insert(2, user("synthetic interruption"))
     if output_identity:
         body["input"][2].update(name="read", namespace="functions")
         # Source-derived, client-authored context is not a response to a
@@ -1684,6 +1698,12 @@ async def test_group_b_owned_history_success_settles_through_real_workflow(
         and item.get("call_id") == "call-1"
     ]
     assert len(hist_outputs) == 1
+    if interleaved_user:
+        call_index = input_items.index(hist_calls[0])
+        result_index = input_items.index(hist_outputs[0])
+        assert result_index == call_index + 2
+        assert input_items[call_index + 1] == user("synthetic interruption")
+        assert hist_outputs[0]["output"] == "aborted by user"
     if output_identity:
         assert hist_outputs[0]["name"] == spec.removed_name
         if spec.namespace is None:
