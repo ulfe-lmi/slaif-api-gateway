@@ -11,6 +11,13 @@ credential separation are described in the [dashboard workflow](upstream-llm-ada
 
 This matrix summarizes implemented behavior for reviewers. It describes the current repository state, not a future roadmap promise.
 
+Ordinary no-tool Responses streams support bounded message/visible-reasoning
+lifecycles independently of Codex tool events. Repair metadata is preserved;
+undeclared tool output, contradictory/incomplete success and missing usage
+remain denied. [Contract and evidence](responses-compatibility.md#ordinary-text-and-visible-reasoning-streams)
+cover API/SDK, real PostgreSQL accounting and mocked adapter streaming; no new
+live-backend qualification follows.
+
 The opt-in [configurable upstream LLM adapter](upstream-llm-adapter.md) adds a
 Responses-create/SSE server module with revision/digest-bound data presets for
 pass-through, prefix-only llama.cpp/Qwen instructions and native-vLLM tools.

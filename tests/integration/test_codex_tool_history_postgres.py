@@ -82,6 +82,7 @@ from tests.unit.test_local_coding_vllm import CAPS as VLLM_CAPS
 from tests.unit.test_upstream_llm_adapter import (
     capabilities as upstream_route_capabilities,
 )
+from tests.unit.test_responses_text_lifecycle import text_events
 
 _PROFILE_DIR = Path(__file__).resolve().parents[2] / "app/slaif_gateway/modules/clients/profiles"
 # The two consecutive shipped profiles under qualification: revision 15 is
@@ -1494,6 +1495,86 @@ _SUCCESS_KINDS = {
 }
 
 _SUCCESS_USAGE = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
+
+
+@pytest.mark.parametrize("profile_id", ["responses-passthrough-v1", "native-vllm-v1"])
+@pytest.mark.asyncio
+async def test_plain_text_stream_under_revision16_uses_no_tool_authority_and_settles(
+    async_test_session: AsyncSession, rev16_client_module: object,
+    monkeypatch: pytest.MonkeyPatch, profile_id: str,
+) -> None:
+    """Affected key-profile path, real adapter/PG accounting, mocked provider SSE."""
+    session = async_test_session
+    settings = _group_b_settings()
+    provider = "synthetic-ordinary-" + profile_id
+    key, route = await _seed_owned_history_world(
+        session, settings=settings, provider=provider, allowed_capabilities=_ALL_CODEX_CAPS,
+    )
+    auth_key = _auth_key(key)
+    caps = {**upstream_route_capabilities(profile_id), "responses": _CODEX_RESPONSES_CAPS}
+    probe = _route_probe(route.id, provider, caps)
+    events = text_events()
+    captured = []
+
+    class WireStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for event in events:
+                yield ("data: " + json.dumps(event) + "\n\n").encode()
+
+    def transport(request):
+        captured.append(json.loads(request.content))
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=WireStream())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+    adapter = ConfiguredUpstreamLLMAdapter(
+        settings, route_capabilities=upstream_route_capabilities(profile_id),
+        api_key=_GROUP_B_SERVICE_TOKEN, http_client=client,
+    )
+
+    async def db_session(request=None):
+        yield session
+
+    monkeypatch.setattr(responses_gateway, "_get_db_session_after_auth_header_check", db_session)
+    monkeypatch.setattr(responses_gateway, "_resolve_responses_route", _gate_route_resolver(probe))
+    monkeypatch.setattr(responses_gateway, "get_provider_adapter", lambda route, cfg: adapter)
+    profiles = []
+    real_validator = responses_gateway.ResponsesStreamEventValidator
+
+    def observe_profile(profile):
+        profiles.append(profile)
+        return real_validator(profile)
+
+    monkeypatch.setattr(responses_gateway, "ResponsesStreamEventValidator", observe_profile)
+    before = await _group_b_settlement_facts(session, auth_key.gateway_key_id)
+    body = {**_group_b_body(), "stream": True, "reasoning": {"effort": "low"}}
+    try:
+        response = await handle_response_create(
+            payload=ResponsesCreateRequest.model_validate(body), authenticated_key=auth_key,
+            settings=settings,
+        )
+        wire = "".join([chunk.decode() if isinstance(chunk, bytes) else chunk
+                        async for chunk in response.body_iterator])
+        observed = [json.loads(line[6:]) for line in wire.splitlines() if line.startswith("data: {")]
+        assert observed == events
+        assert len(captured) == 1 and not captured[0].get("tools")
+        assert len(profiles) == 1
+        assert profiles[0].text_lifecycle_events
+        assert not profiles[0].codex_streaming_tool_events
+        assert not profiles[0].codex_reasoning_events
+        assert not profiles[0].codex_encrypted_reasoning_replay
+        assert not profiles[0].declared_client_tools
+        after = await _group_b_settlement_facts(session, auth_key.gateway_key_id)
+        assert after[0][0] == before[0][0] + 1
+        assert after[0][3] == before[0][3] + 7
+        assert after[1][0] == before[1][0] + 7
+        assert after[1][1] == before[1][1] + 1
+        assert after[2] == before[2] + 1
+        assert after[3][-1].status == "finalized"
+        assert after[4] == before[4]  # No ordinary message/reasoning replay references.
+    finally:
+        await client.aclose()
+
+
 _SUCCESS_OUTPUT = [
     {
         "type": "message",

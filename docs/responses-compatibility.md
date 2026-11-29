@@ -132,6 +132,54 @@ compact input, output, or encrypted compaction content.
 
 ## Supported Endpoint
 
+### Ordinary text and visible-reasoning streams
+
+After the existing route/key text and streaming checks, ordinary Responses
+streams validate message and visible-reasoning lifecycles independently of
+Codex tools. A request needs no dummy tool, namespace, special compatibility
+header or client impersonation. This also covers an otherwise plain request
+made with a key pinned to a Codex module: the incoming request's actual tool
+authority remains decisive.
+
+Supported events include `response.created`/`in_progress`, message/reasoning
+`output_item.added`/`done`, `content_part.added`/`done`,
+`output_text.delta`/`done`, visible `reasoning_part`/`reasoning_text` and
+`reasoning_summary_part`/`reasoning_summary_text` boundaries/deltas, and a
+usage-backed terminal. Both reasoning-text content-part boundaries and the
+older reasoning-part spelling are recognized. The existing minimal delta-only
+stream remains supported. This is a bounded text subset, not unrestricted
+Responses output compatibility.
+
+Once item lifecycles start, IDs/indexes, part types, supplied sequence numbers,
+accumulated text, done snapshots and terminal output must agree. Completed
+responses require closed items/parts; a usage-backed `max_output_tokens`
+terminal may end a matching partially generated item as incomplete. Tool,
+hosted/MCP and unknown semantic item/event/part types remain denied when not
+independently authorized. Nonempty encrypted reasoning is not ordinary visible
+text and cannot acquire replay authority through this path. No message or
+visible-reasoning replay reference is created here. Existing Codex/hosted
+validators and their authority gates remain separate.
+
+Provider extension attributes are inert, finite JSON data. They are forwarded
+unchanged, including repair original-text/edit metadata, rather than being
+interpreted as tools, rewritten or stripped. Text consistency checks compare
+the emitted text. Reserved tool-authority fields on message/part objects
+(such as `server_url`, `call_id` or `arguments`) remain rejected; nested
+metadata remains inert data rather than authorization. Both standard
+`response.incomplete` and vLLM's `response.completed` spelling retain a
+usage-backed `status=incomplete` unchanged. Linguistic correction and
+edit-coordinate certification remain the repair provider's responsibility.
+Typed ordinary streams bound
+deltas to 64 KiB, aggregate text to 1 MiB, an encoded event to 4 MiB, and
+items/parts to 64 with bounded integer coordinates. These are transient
+validation/resource limits, not model context/output-token settings. No event
+payload is added to logs, diagnostics or durable storage.
+
+Usage finalization, quota/rate cleanup, cancellation, terminal delivery and
+failure mapping retain their existing owners. The scoped reproduction and
+evidence limits are recorded in
+[ordinary streaming verification](verification/2026-11-29-ordinary-responses-streaming.md).
+
 ### Output-limited streaming terminals
 
 Bounded non-hosted streams accept the canonical `response.incomplete` terminal
