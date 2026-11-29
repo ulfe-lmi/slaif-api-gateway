@@ -163,8 +163,13 @@ validators and their authority gates remain separate.
 Provider extension attributes are inert, finite JSON data. They are forwarded
 unchanged, including repair original-text/edit metadata, rather than being
 interpreted as tools, rewritten or stripped. Text consistency checks compare
-the emitted text; linguistic correction and edit-coordinate certification
-remain the repair provider's responsibility. Typed ordinary streams bound
+the emitted text. Reserved tool-authority fields on message/part objects
+(such as `server_url`, `call_id` or `arguments`) remain rejected; nested
+metadata remains inert data rather than authorization. Both standard
+`response.incomplete` and vLLM's `response.completed` spelling retain a
+usage-backed `status=incomplete` unchanged. Linguistic correction and
+edit-coordinate certification remain the repair provider's responsibility.
+Typed ordinary streams bound
 deltas to 64 KiB, aggregate text to 1 MiB, an encoded event to 4 MiB, and
 items/parts to 64 with bounded integer coordinates. These are transient
 validation/resource limits, not model context/output-token settings. No event

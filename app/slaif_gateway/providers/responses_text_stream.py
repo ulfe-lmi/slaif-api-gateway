@@ -9,6 +9,21 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 
+_TOOL_AUTHORITY_FIELDS = frozenset(
+    {
+        "call_id",
+        "arguments",
+        "namespace",
+        "name",
+        "server_url",
+        "server_label",
+        "authorization",
+        "headers",
+        "approval_request_id",
+        "tools",
+    }
+)
+
 
 @dataclass(slots=True)
 class _Part:
@@ -76,6 +91,8 @@ class ResponsesTextStreamValidator:
             return None
         if item["type"] not in {"message", "reasoning"}:
             return None
+        if _TOOL_AUTHORITY_FIELDS.intersection(item):
+            return None
         kind = item["type"]
         if item.get("id") is not None and not self._id(item["id"]):
             return None
@@ -103,6 +120,8 @@ class ResponsesTextStreamValidator:
             )
             for index, part in enumerate(parts):
                 if not isinstance(part, Mapping) or part.get("type") != expected:
+                    return None
+                if _TOOL_AUTHORITY_FIELDS.intersection(part):
                     return None
                 if not self._text(part.get("text")):
                     return None
@@ -326,12 +345,19 @@ class ResponsesTextStreamValidator:
                         self.legacy_deltas = True
             else:
                 valid = self._part(payload, event_type)
-        elif event_type == "response.completed":
-            valid = self.validate_terminal(payload)
-        elif event_type == "response.incomplete" and isinstance(payload.get("response"), Mapping):
-            valid = payload["response"].get("incomplete_details") == {
-                "reason": "max_output_tokens"
-            } and self.validate_terminal(payload, incomplete=True)
+        elif event_type in {"response.completed", "response.incomplete"}:
+            response = payload.get("response")
+            output_limited = (
+                isinstance(response, Mapping)
+                and response.get("status") == "incomplete"
+                and response.get("incomplete_details") == {"reason": "max_output_tokens"}
+            )
+            # The event spelling does not override the provider's actual
+            # completion status. Both standard and vLLM terminals retain
+            # their original bytes and require the same usage-backed checks.
+            valid = (event_type == "response.completed" or output_limited) and (
+                self.validate_terminal(payload, incomplete=output_limited)
+            )
         else:
             valid = False
         if valid and sequence is not None:

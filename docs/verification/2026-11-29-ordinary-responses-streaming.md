@@ -56,7 +56,14 @@ settlement once and no new replay references. Existing Codex streaming and
 replay/accounting tests remain part of focused regression coverage.
 
 These tests make no upstream inference calls and do not qualify every provider
-dialect. The PR head/checks identify the final tested implementation and counts.
+dialect. Full CI caught an omitted output-limit variant in the initial focused
+selection: vLLM may use `response.completed` with `status=incomplete`. The
+ordinary validator now classifies termination by the validated status/reason,
+preserving both wire spellings. API regressions cover both spellings with
+closed and partially generated items; tool-authority attributes cannot be
+smuggled into ordinary output through extension fields. The existing complete
+output-limit regression file is included in the follow-up verification.
+The PR head/checks identify the final tested implementation and counts.
 Deployment requires separate owner authorization, followed by one further
 short sequential owner-coordinated end-to-end test. The actual repaired
 backend's complete lifecycle/metadata sequence remains a live verification

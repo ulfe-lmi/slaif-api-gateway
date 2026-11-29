@@ -270,9 +270,12 @@ def test_typed_text_cancellation_preserves_estimated_usage_and_releases_slot(
 
 
 @pytest.mark.parametrize("reasoning", [None, "content", "summary"])
-def test_usage_backed_output_limit_terminal_retains_its_status_and_metadata(monkeypatch, reasoning):
+@pytest.mark.parametrize("event_type", ["response.incomplete", "response.completed"])
+def test_usage_backed_output_limit_terminal_retains_its_status_and_metadata(
+    monkeypatch, reasoning, event_type
+):
     events = text_events(reasoning)
-    events[-1]["type"] = "response.incomplete"
+    events[-1]["type"] = event_type
     events[-1]["response"]["status"] = "incomplete"
     events[-1]["response"]["incomplete_details"] = {"reason": "max_output_tokens"}
     app, state, _ = setup_stream(monkeypatch, events)
@@ -285,8 +288,9 @@ def test_usage_backed_output_limit_terminal_retains_its_status_and_metadata(monk
 
 
 @pytest.mark.parametrize("valid_terminal", [True, False])
+@pytest.mark.parametrize("event_type", ["response.incomplete", "response.completed"])
 def test_partially_generated_item_can_only_finish_as_usage_backed_incomplete(
-    monkeypatch, valid_terminal
+    monkeypatch, valid_terminal, event_type
 ):
     events = text_events(None)
     partial = copy.deepcopy(events[-1]["response"]["output"][0])
@@ -299,7 +303,7 @@ def test_partially_generated_item_can_only_finish_as_usage_backed_incomplete(
             "sequence_number": 5,
         },
         {
-            "type": "response.incomplete" if valid_terminal else "response.completed",
+            "type": event_type if valid_terminal else "response.completed",
             "sequence_number": 6,
             "response": {
                 "id": "resp_text",
@@ -422,3 +426,13 @@ def test_malformed_event_clears_any_previous_codex_wire_repair(malformed):
     assert v.validate(_item_event("added", _function_item(), seq=0))
     assert not v.validate(malformed)
     assert v.take_repaired_payload() is None
+
+
+@pytest.mark.parametrize("event_type", ["response.incomplete", "response.completed"])
+@pytest.mark.parametrize("field", ["server_url", "call_id", "arguments"])
+def test_output_limit_extensions_cannot_smuggle_tool_authority(event_type, field):
+    from tests.unit.test_responses_output_limited_terminal import terminal
+
+    event = terminal(event_type)
+    event["response"]["output"][0][field] = "synthetic tool authority"
+    assert not validator().validate(event)
