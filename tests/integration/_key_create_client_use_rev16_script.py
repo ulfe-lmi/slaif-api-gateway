@@ -23,11 +23,16 @@ from pathlib import Path
 REPO_ROOT = str(Path(__file__).resolve().parents[2])
 
 def main(argv: list[str]) -> int:
-    if len(argv) not in (2, 3):
-        print(json.dumps({"error": "usage: db_url profile_path [combo]"}))
+    if len(argv) not in (2, 3, 4):
+        print(json.dumps({"error": "usage: db_url profile_path [combo] [deployed-output-budget]"}))
         return 2
     database_url, profile_path = argv[0], argv[1]
-    combo = argv[2] if len(argv) == 3 else None
+    combo = argv[2] if len(argv) >= 3 else None
+    if combo == "none":
+        combo = None
+    deployed_output_budget = len(argv) == 4 and argv[3] == "deployed-output-budget"
+    if len(argv) == 4 and not deployed_output_budget:
+        return 2
     if combo is not None and combo not in ("hermes", "opencode_chat"):
         print(json.dumps({"error": "combo must be hermes or opencode_chat"}))
         return 2
@@ -117,8 +122,8 @@ def main(argv: list[str]) -> int:
                                 },
                                 "codex_limits": {
                                     "context_window_tokens": profile.context_window_tokens,
-                                    "default_max_output_tokens": profile.default_max_output_tokens,
-                                    "max_output_tokens": profile.max_output_tokens,
+                                    "default_max_output_tokens": 64000 if deployed_output_budget else profile.default_max_output_tokens,
+                                    "max_output_tokens": 128000 if deployed_output_budget else profile.max_output_tokens,
                                 },
                                 "codex_profile": build_codex_profile_declaration(
                                     QWEN38_CODEX_PROFILE_ID

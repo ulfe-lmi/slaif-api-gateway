@@ -50,6 +50,14 @@ request can choose a smaller value or request up to the route maximum, subject
 to operator, context, pricing, quota, and rate-limit checks. The maximum alone
 does not make every call reserve 128,000 output tokens.
 
+Qualification readiness checks minimum client requirements, not a maximum
+runtime default inherited from a frozen client preset. A valid 64,000-default/
+128,000-maximum route can therefore remain ready against older qualification
+evidence whose client request range was 8,192/16,384. The default must fit the
+route's current maximum. This does not rewrite the frozen profile, its exported
+client catalog or compaction trigger, and does not qualify full-context or
+maximum-output inference. Keep client settings conservative as described below.
+
 For backends that require the entire requested output budget to fit, the condition is:
 
 ```text

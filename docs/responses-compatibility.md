@@ -299,8 +299,10 @@ context), or route resolution denies with
 `responses_route_capability_not_supported` or
 `responses_codex_limits_invalid` before Redis, pricing, quota, or provider
 work. Registered Codex profile readiness treats the profile's context and maximum
-output as minimum route allowances. The route default must lie between the
-profile's default and maximum output, inclusive. A padded gateway estimation
+output as minimum route allowances. The route default must be at least the
+profile's default output. The injected route default is governed by current
+route policy, whose parser requires `default_max_output_tokens <= max_output_tokens`;
+it may exceed the frozen profile's maximum requested output. A padded gateway estimation
 ceiling does not rewrite the conservative client catalog's context or compaction
 threshold; malformed or insufficient route limits still deny readiness. This
 readiness comparison changes neither runtime request admission nor forwarding.

@@ -6,6 +6,16 @@
 
 ## Before changing a deployment
 
+For the Codex qualification-default correction, rebuild and roll the API/worker
+engine. Readiness now checks the injected default against current route policy
+instead of treating the frozen client's maximum requested output as a runtime
+default ceiling. Minimum profile requirements and all route/capability/pricing
+checks remain. Existing 64,000-default/128,000-maximum Qwen routes need no edit;
+their conservative client catalogs, qualification evidence, keys, revision-16
+pins and schema are unchanged. An older binary can reintroduce
+`codex_limits_mismatch` and block GUI creation; rollback does not revoke keys
+already issued by the corrected version.
+
 For `responses_input_item_count_exceeded`, follow the
 [Codex input-item ceiling runbook](runbooks/codex-input-item-count.md).
 The deployment's 65,536-item override is an API environment setting: recreate
