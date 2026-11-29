@@ -2035,6 +2035,10 @@ async def handle_response_create(
                     upstream_body=upstream_body,
                     live_burn_budget=quota.live_burn_budget,
                     stream_validation_profile=ResponsesStreamValidationProfile(
+                        # Message and visible reasoning events belong to the
+                        # ordinary text streaming contract, not tool authority.
+                        # The route's text/streaming gates have already passed.
+                        text_lifecycle_events=True,
                         allow_sparse_function_events=(
                             client_module.policy_spec is not None
                             and client_module.policy_spec.allow_sparse_function_events

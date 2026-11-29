@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from slaif_gateway.services.openai_web_search_contract import validate_web_search_action
+from slaif_gateway.providers.responses_text_stream import ResponsesTextStreamValidator
 
 
 RESPONSES_TEXT_STREAM_EVENT_TYPES = frozenset(
@@ -52,9 +53,11 @@ def responses_terminal_payload(
     payload: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
     """Extract terminal usage without treating output exhaustion as success text."""
-    if not isinstance(payload, Mapping) or payload.get("type") not in {
-        "response.completed", "response.incomplete",
-    }:
+    if (
+        not isinstance(payload, Mapping)
+        or not isinstance(payload.get("type"), str)
+        or payload.get("type") not in {"response.completed", "response.incomplete"}
+    ):
         return None
     response = payload.get("response")
     return response if isinstance(response, Mapping) else None
@@ -181,6 +184,10 @@ class ResponsesStreamValidationProfile:
     # missing-position repair stays the separate compat-pair gate.
     # Legacy profiles keep the baseline sparse-flag-only routing.
     allow_function_arguments_done: bool = False
+    # Ordinary route-supported text/visible-reasoning lifecycles, independent
+    # of Codex tools and replay. Tool-bearing and hosted profiles retain their
+    # own validators; absence keeps the historical minimal internal profile.
+    text_lifecycle_events: bool = False
 
 
 @dataclass(slots=True)
@@ -210,6 +217,19 @@ class ResponsesStreamEventValidator:
 
     def __init__(self, profile: ResponsesStreamValidationProfile) -> None:
         self._profile = profile
+        self._ordinary_text_events = (
+            profile.text_lifecycle_events
+            and not profile.codex_streaming_tool_events
+            and not profile.codex_reasoning_events
+            and not profile.web_search
+        )
+        self._ordinary_text_stream = ResponsesTextStreamValidator(
+            max_delta_bytes=_MAX_STREAM_DELTA_BYTES,
+            max_text_bytes=_MAX_STREAM_CUMULATIVE_ITEM_BYTES,
+            max_parts=_MAX_STREAM_CONTENT_PARTS,
+            max_items=_MAX_STREAM_CONTENT_PARTS,
+            max_index=_MAX_STREAM_INDEX,
+        )
         self._active_items: dict[str, _StreamItemState] = {}
         self._seen_item_ids: set[str] = set()
         self._seen_call_ids: set[str] = set()
@@ -311,6 +331,8 @@ class ResponsesStreamEventValidator:
         # VALIDATED event; clear it on every entry so early returns and
         # rejected candidates never leave a stale value behind.
         self._last_repaired_payload = None
+        if not isinstance(payload, Mapping) or not isinstance(payload.get("type"), str):
+            return False
         # Terminal order consistency for streams with derived indexes must
         # run BEFORE the output-limit/incomplete early returns so a
         # contradictory terminal is rejected on every path.  Both terminal
@@ -353,7 +375,10 @@ class ResponsesStreamEventValidator:
         # copy; forward the untouched provider item and never grant it replay.
         if isinstance(payload, Mapping) and payload.get("type") == "response.output_item.done":
             item = payload.get("item")
-            if isinstance(item, Mapping) and item.get("status") == "incomplete":
+            if (
+                isinstance(item, Mapping) and item.get("status") == "incomplete"
+                and not self._ordinary_text_events
+            ):
                 payload = copy.deepcopy(dict(payload))
                 payload["item"]["status"] = "completed"
         # Qualified native position repair is derived from the ORIGINAL
@@ -410,6 +435,20 @@ class ResponsesStreamEventValidator:
         # Hosted-tool settlement has an independent authoritative evidence law.
         if self._profile.web_search:
             return False
+        if self._ordinary_text_events:
+            response = payload.get("response")
+            if not isinstance(response, Mapping):
+                return False
+            usage = response.get("usage")
+            if (
+                not _bounded_identifier(response.get("id"), required=True)
+                or not isinstance(response.get("output"), list)
+                or not isinstance(usage, Mapping)
+                or not _validate_completed_usage(usage)
+                or usage["input_tokens"] + usage["output_tokens"] != usage["total_tokens"]
+            ):
+                return False
+            return self._ordinary_text_stream.validate(payload)
         if not _only_fields(payload, {"type", "response", "sequence_number"}):
             return False
         response = payload["response"]
@@ -554,6 +593,8 @@ class ResponsesStreamEventValidator:
                 self._safe_event_bytes[event_type] += _event_generated_bytes(payload)
             return valid
         if not self._profile.codex_streaming_tool_events:
+            if self._profile.text_lifecycle_events:
+                return self._ordinary_text_stream.validate(payload)
             return self._validate_existing_text_event(payload, event_type)
         if (
             event_type == "response.reasoning_summary_part.done"

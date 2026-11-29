@@ -1395,6 +1395,14 @@ see the [Qwen runbook](runbooks/codex-qwen38.md),
 ### Responses failure transport boundary
 
 Responses forwarding defers public HTTP headers until the first validated event.
+Ordinary text/visible-reasoning SSE uses its own bounded lifecycle validator
+after the normal text/streaming route checks. It does not require Codex tools
+or grant tool/replay authority. Message/reasoning events and inert repair
+metadata are forwarded unchanged; partial output-limit terminals retain their
+status and still require valid final usage. Existing Codex and hosted-tool
+validation remains independently gated. See
+[ordinary streaming](responses-compatibility.md#ordinary-text-and-visible-reasoning-streams).
+
 Pre-event provider failures preserve the established non-2xx JSON mapping;
 post-event failures use the actual provider response identity in a terminal
 `response.failed` event when available, with monotonic sequence numbering.

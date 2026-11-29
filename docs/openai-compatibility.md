@@ -58,6 +58,13 @@ authorize a real provider call. See
 
 ## Endpoint Support
 
+Ordinary Responses text streaming accepts bounded message and visible-reasoning
+SSE lifecycles without artificial tool declarations or Codex identity. Tool
+authority, replay ownership, usage/quota finalization and cancellation retain
+their existing independent checks. Inert provider metadata remains unchanged.
+See the [ordinary streaming contract](responses-compatibility.md#ordinary-text-and-visible-reasoning-streams)
+for supported events, consistency checks, resource limits and evidence scope.
+
 The explicitly selected Codex positional-history profile preserves
 [interrupted tool history](responses-compatibility.md#interrupted-positional-tool-history)
 when user input precedes an existing call's matching result. Exact linkage,
