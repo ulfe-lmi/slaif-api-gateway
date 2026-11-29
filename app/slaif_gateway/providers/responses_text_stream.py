@@ -31,6 +31,7 @@ class _Part:
     text: str
     text_done: bool = False
     closed: bool = False
+    explicit_boundary: bool = True
 
 
 @dataclass(slots=True)
@@ -51,12 +52,14 @@ class ResponsesTextStreamValidator:
         max_parts: int,
         max_items: int,
         max_index: int,
+        require_output_indices: bool = False,
     ) -> None:
         self.max_delta_bytes = max_delta_bytes
         self.max_text_bytes = max_text_bytes
         self.max_parts = max_parts
         self.max_items = max_items
         self.max_index = max_index
+        self.require_output_indices = require_output_indices
         self.items: dict[str, _Item] = {}
         self.response_id: str | None = None
         self.created = False
@@ -159,7 +162,16 @@ class ResponsesTextStreamValidator:
         if shape is None or not self._id(item.get("id")):
             return False
         identity = item["id"]
-        index = payload.get("output_index")
+        state = self.items.get(identity)
+        if "output_index" in payload or self.require_output_indices:
+            index = payload.get("output_index")
+        else:
+            # Sparse producers omit this field. Added order uniquely fixes
+            # its position; a closure must resolve an already registered ID.
+            # This is validation state only: the original wire is untouched.
+            index = len(self.items) if event_type.endswith(".added") else (
+                state.index if state is not None else None
+            )
         if not self._index(index) or not self.created:
             return False
         if event_type == "response.output_item.added":
@@ -174,7 +186,6 @@ class ResponsesTextStreamValidator:
                 return False
             self.items[identity] = _Item(index, item["type"])
             return True
-        state = self.items.get(identity)
         if (
             state is None
             or state.closed
@@ -184,25 +195,49 @@ class ResponsesTextStreamValidator:
         ):
             return False
         if item.get("status") != "incomplete" and any(
-            not part.closed for part in state.parts.values()
+            not part.closed and part.explicit_boundary for part in state.parts.values()
         ):
             return False
         if shape != {key: (p.kind, p.text) for key, p in state.parts.items()}:
             return False
+        # With no explicit part-added boundary, item.done supplies the
+        # closure only after its full text agrees with accumulated deltas.
+        for part in state.parts.values():
+            if not part.explicit_boundary:
+                part.closed = part.text_done = True
         state.closed = True
         state.final_status = item.get("status")
         return True
 
     def _part(self, payload, event_type):
         identity = payload.get("item_id")
-        if not self._id(identity) or not self._index(payload.get("output_index")):
+        if not self._id(identity):
             return False
         state = self.items.get(identity)
-        if state is None or state.closed or payload["output_index"] != state.index:
+        if state is None or state.closed:
+            return False
+        if ("output_index" in payload or self.require_output_indices) and (
+            not self._index(payload.get("output_index"))
+            or payload["output_index"] != state.index
+        ):
             return False
         summary = event_type.startswith("response.reasoning_summary_")
         category = "summary" if summary else "content"
-        index = payload.get("summary_index" if summary else "content_index")
+        index_field = "summary_index" if summary else "content_index"
+        if index_field in payload:
+            index = payload[index_field]
+        elif event_type.endswith(".added"):
+            index = sum(1 for c, _ in state.parts if c == category)
+        else:
+            open_parts = [i for (c, i), p in state.parts.items() if c == category and not p.closed]
+            if len(open_parts) == 1:
+                index = open_parts[0]
+            elif not open_parts and not any(c == category for c, _ in state.parts) and (
+                event_type.endswith(".delta")
+            ):
+                index = 0
+            else:
+                return False  # Never guess between multiple open parts.
         if not self._index(index):
             return False
         expected = (
@@ -238,6 +273,13 @@ class ResponsesTextStreamValidator:
             self.text_bytes += len(text.encode("utf-8"))
             state.parts[key] = _Part(expected, text)
             return True
+        if part is None and event_type.endswith(".delta"):
+            if len(state.parts) >= self.max_parts or index != sum(
+                1 for c, _ in state.parts if c == category
+            ):
+                return False
+            part = _Part(expected, "", explicit_boundary=False)
+            state.parts[key] = part
         if part is None or part.closed:
             return False
         if event_type.endswith(".delta"):

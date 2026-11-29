@@ -75,3 +75,53 @@ removed, and the original capture-disabled deployment configuration restored.
 Only content-free investigation facts were retained locally. No captured
 credentials, request text, response content, opaque identifiers or media were
 committed. No diagnostic hook was added to production source.
+
+## Follow-up: sparse producer lifecycle
+
+PR #406 was merged and deployed as
+`988fc533217d2051f1363f1f6e4855a79c9effe9`. An owner-controlled gateway
+retest beginning at 20:17:47 UTC still failed after created/in-progress;
+the retained failure diagnostic confirms this deployed revision and repaired
+V100 route. Buffered control succeeded. The original synthetic lifecycles
+missed the producer's sparse wire format.
+
+The repair operator supplied a separate direct port-18023 observation beginning
+at 20:20:21 UTC: output-item-added for visible reasoning has no `output_index`,
+and reasoning deltas start without any part-added boundary and also omit that
+index. These are absent fields, not explicit null values. The deployed
+validator rejects the first item, and inferring only its index still rejects
+the following delta. An older retained backend trace independently reproduces
+both assumptions, but is not presented as this gateway request's upstream trace.
+
+The operator subsequently supplied the complete 138-event structural sequence:
+120 reasoning deltas; message part/text events without either index field;
+seven empty answer deltas after corrected text; reasoning-item completion after
+the answer deltas, omitting status and reasoning-text-done; and completed usage
+67/131/198 with top-level timings and response-level `llm_language_repair`.
+There is no `[DONE]` marker. The reproduction preserves all these shapes and
+their ordering but replaces the abbreviated reasoning consistently with
+synthetic text. It is not a claim that the original 138 raw frames were read
+from a gateway capture. The supplied original/corrected sentence and exact
+Unicode-codepoint edit coordinates are checked for integrity.
+
+The follow-up permits only unambiguous missing positions and sparse parts,
+preserving provider bytes and metadata. Item-added order and known item IDs
+bind positions; explicitly supplied invalid positions are never replaced.
+Item-done text must exactly match accumulated sparse deltas and terminal
+ordering/snapshots must agree. Explicit part boundaries retain their closure
+requirements. Client profiles requiring supplied positions remain strict;
+Codex tool and hosted lifecycles keep their existing separate validators.
+Omitted part positions additionally require a unique open part or the
+unambiguous first-delta/next-part-added position; multiple open candidates fail.
+
+Six API positive cases fail against the deployed validators loaded in an
+isolated Python process and pass with the follow-up, without modifying source
+for the red check. Tests also cover contradictory/missing identities, positions,
+text and closures; mixed explicit/implicit boundaries; both output-limited
+terminal spellings; inert metadata integrity; and authority denials. Real
+PostgreSQL tests exercise complete and sparse streams through both configured
+adapters with mocked provider HTTP, once-only accounting and no replay grants.
+The follow-up PR records final test counts and the remaining live-validation
+boundary. It requires separate deployment authorization and a controlled
+end-to-end retest; no new gateway inference probe or capture was armed during
+this follow-up investigation.

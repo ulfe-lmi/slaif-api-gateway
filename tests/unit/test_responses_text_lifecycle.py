@@ -101,7 +101,7 @@ def validator():
     )
 
 
-def setup_stream(monkeypatch, events, *, finalize_error=None, provider_error=None):
+def setup_stream(monkeypatch, events, *, finalize_error=None, provider_error=None, usage=None):
     app = create_app()
     _wire_auth_and_db(monkeypatch, app)
     _wire_successful_route_pricing_quota(monkeypatch)
@@ -110,7 +110,7 @@ def setup_stream(monkeypatch, events, *, finalize_error=None, provider_error=Non
         _response_stream_chunk(
             e,
             usage=(
-                ProviderUsage(prompt_tokens=5, completion_tokens=2, total_tokens=7)
+                (usage or ProviderUsage(prompt_tokens=5, completion_tokens=2, total_tokens=7))
                 if e["type"] in {"response.completed", "response.incomplete"}
                 else None
             ),
@@ -126,12 +126,13 @@ def setup_stream(monkeypatch, events, *, finalize_error=None, provider_error=Non
     return app, state, reservation
 
 
-def run_stream(monkeypatch, events, *, finalize_error=None, provider_error=None):
+def run_stream(monkeypatch, events, *, finalize_error=None, provider_error=None, usage=None):
     app, state, reservation = setup_stream(
         monkeypatch,
         events,
         finalize_error=finalize_error,
         provider_error=provider_error,
+        usage=usage,
     )
     response = TestClient(app).post("/v1/responses", json={**_responses_request(), "stream": True})
     observed = [

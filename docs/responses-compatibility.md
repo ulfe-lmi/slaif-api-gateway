@@ -160,6 +160,20 @@ text and cannot acquire replay authority through this path. No message or
 visible-reasoning replay reference is created here. Existing Codex/hosted
 validators and their authority gates remain separate.
 
+Ordinary producers may omit `output_index`: item-added order establishes
+contiguous positions, and subsequent events must resolve the same known item
+ID. Supplied indexes are always checked; null, malformed, conflicting or
+ambiguous positions are rejected. A client profile explicitly requiring
+indexes keeps that requirement. No inferred field is inserted into forwarded
+events. Sparse visible text/reasoning may start a part with its first delta
+instead of a part-added event. Its item-done snapshot must close that part with
+exactly the accumulated text, and terminal output must match the registered
+item order and snapshots. Omitted part indexes resolve only to the unique
+open part (or the first sparse delta/next explicit part-added position); multiple
+open candidates are ambiguous and rejected. Explicitly opened parts still require their explicit
+closure. Missing item completion, unknown IDs, duplicate starts and contradictory
+text remain failures. This tolerance grants no tool or opaque-replay authority.
+
 Provider extension attributes are inert, finite JSON data. They are forwarded
 unchanged, including repair original-text/edit metadata, rather than being
 interpreted as tools, rewritten or stripped. Text consistency checks compare
