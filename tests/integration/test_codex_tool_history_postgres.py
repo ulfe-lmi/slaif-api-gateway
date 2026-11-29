@@ -83,6 +83,7 @@ from tests.unit.test_upstream_llm_adapter import (
     capabilities as upstream_route_capabilities,
 )
 from tests.unit.test_responses_text_lifecycle import text_events
+from tests.unit.test_responses_text_sparse_lifecycle import direct_repair_events, sparse_events
 
 _PROFILE_DIR = Path(__file__).resolve().parents[2] / "app/slaif_gateway/modules/clients/profiles"
 # The two consecutive shipped profiles under qualification: revision 15 is
@@ -1498,10 +1499,11 @@ _SUCCESS_USAGE = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7}
 
 
 @pytest.mark.parametrize("profile_id", ["responses-passthrough-v1", "native-vllm-v1"])
+@pytest.mark.parametrize("stream_shape", ["complete", "sparse", "direct-repair"])
 @pytest.mark.asyncio
 async def test_plain_text_stream_under_revision16_uses_no_tool_authority_and_settles(
     async_test_session: AsyncSession, rev16_client_module: object,
-    monkeypatch: pytest.MonkeyPatch, profile_id: str,
+    monkeypatch: pytest.MonkeyPatch, profile_id: str, stream_shape: str,
 ) -> None:
     """Affected key-profile path, real adapter/PG accounting, mocked provider SSE."""
     session = async_test_session
@@ -1513,7 +1515,9 @@ async def test_plain_text_stream_under_revision16_uses_no_tool_authority_and_set
     auth_key = _auth_key(key)
     caps = {**upstream_route_capabilities(profile_id), "responses": _CODEX_RESPONSES_CAPS}
     probe = _route_probe(route.id, provider, caps)
-    events = text_events()
+    events = {"complete": text_events, "sparse": sparse_events,
+              "direct-repair": direct_repair_events}[stream_shape]()
+    total_tokens = events[-1]["response"]["usage"]["total_tokens"]
     captured = []
 
     class WireStream(httpx.AsyncByteStream):
@@ -1547,6 +1551,8 @@ async def test_plain_text_stream_under_revision16_uses_no_tool_authority_and_set
     monkeypatch.setattr(responses_gateway, "ResponsesStreamEventValidator", observe_profile)
     before = await _group_b_settlement_facts(session, auth_key.gateway_key_id)
     body = {**_group_b_body(), "stream": True, "reasoning": {"effort": "low"}}
+    if stream_shape == "direct-repair":
+        body["max_output_tokens"] = 256
     try:
         response = await handle_response_create(
             payload=ResponsesCreateRequest.model_validate(body), authenticated_key=auth_key,
@@ -1565,8 +1571,8 @@ async def test_plain_text_stream_under_revision16_uses_no_tool_authority_and_set
         assert not profiles[0].declared_client_tools
         after = await _group_b_settlement_facts(session, auth_key.gateway_key_id)
         assert after[0][0] == before[0][0] + 1
-        assert after[0][3] == before[0][3] + 7
-        assert after[1][0] == before[1][0] + 7
+        assert after[0][3] == before[0][3] + total_tokens
+        assert after[1][0] == before[1][0] + total_tokens
         assert after[1][1] == before[1][1] + 1
         assert after[2] == before[2] + 1
         assert after[3][-1].status == "finalized"

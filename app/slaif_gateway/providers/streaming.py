@@ -229,6 +229,7 @@ class ResponsesStreamEventValidator:
             max_parts=_MAX_STREAM_CONTENT_PARTS,
             max_items=_MAX_STREAM_CONTENT_PARTS,
             max_index=_MAX_STREAM_INDEX,
+            require_output_indices=profile.require_output_indices,
         )
         self._active_items: dict[str, _StreamItemState] = {}
         self._seen_item_ids: set[str] = set()
