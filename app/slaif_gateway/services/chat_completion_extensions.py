@@ -20,6 +20,18 @@ from slaif_gateway.services.policy_errors import RequestPolicyError
 
 _PROVIDER = re.compile(r"[a-z][a-z0-9_-]{0,63}\Z")
 _CONFIG_ERROR = "CHAT_COMPLETION_EXTENSIONS_JSON is not a valid bounded extension policy"
+_HOSTED_AUTHORITY_NAMES = frozenset({
+    "browser", "browser_use", "computer", "computer_use", "web_search", "file_search",
+    "code_interpreter", "image_generation",
+})
+
+
+def _transport_or_hosted_name(name: str) -> bool:
+    return (
+        name in {"url", "host", "port", "route"}
+        or "url" in name
+        or name in _HOSTED_AUTHORITY_NAMES
+    )
 
 
 def _check_transport_names(value: object) -> None:
@@ -28,7 +40,7 @@ def _check_transport_names(value: object) -> None:
         fields = value.get("fields", {}) if value.get("kind") == "object" else {}
         if isinstance(fields, dict):
             for name in fields:
-                if name in {"url", "host", "port", "route"} or "url" in name:
+                if _transport_or_hosted_name(name):
                     raise ValueError(_CONFIG_ERROR)
         for nested in value.values():
             _check_transport_names(nested)
@@ -96,7 +108,7 @@ def parse_chat_completion_extensions(raw: str) -> ChatCompletionExtensions:
         for name, entry in sorted(document.items()):
             if (
                 name in CHAT_COMPLETION_FIELD_REGISTRY
-                or "url" in name or name in {"host", "port", "route"}
+                or _transport_or_hosted_name(name)
                 or not isinstance(entry, dict)
                 or set(entry) != {"providers", "value"}
             ):

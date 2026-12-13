@@ -107,9 +107,21 @@ def test_provider_allowance_is_exact(provider, kind):
     extensions.enforce_provider({"messages": []}, SimpleNamespace(provider=provider, provider_kind=kind))
 
 
-@pytest.mark.parametrize("field", ["model", "n", "temperature", "headers", "server_url"])
+@pytest.mark.parametrize("field", [
+    "model", "n", "temperature", "headers", "server_url", "browser", "web_search",
+    "file_search", "computer_use", "code_interpreter", "image_generation",
+])
 def test_config_cannot_replace_core_fields_or_authority(field):
     config = {field: {"providers": ["lan-qwen"], "value": {"kind": "boolean"}}}
+    with pytest.raises(ValidationError, match="bounded extension policy"):
+        Settings(CHAT_COMPLETION_EXTENSIONS_JSON=json.dumps(config))
+
+
+def test_hosted_authority_cannot_hide_inside_a_configured_object():
+    config = rules()
+    config["chat_template_kwargs"]["value"]["fields"]["web_search"] = {
+        "required": False, "value": {"kind": "boolean"},
+    }
     with pytest.raises(ValidationError, match="bounded extension policy"):
         Settings(CHAT_COMPLETION_EXTENSIONS_JSON=json.dumps(config))
 
