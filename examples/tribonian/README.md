@@ -14,7 +14,16 @@ export CHAT_COMPLETION_EXTENSIONS_JSON="$(cat examples/tribonian/chat-extensions
 export CHAT_MAX_MESSAGE_CONTENT_BYTES=2097152
 export HARD_MAX_INPUT_TOKENS=262144
 export HARD_MAX_OUTPUT_TOKENS=32768
+export DEFAULT_RATE_LIMIT_TOKENS_PER_MINUTE=1000000
 ```
+
+Rate-limit admission includes estimated input plus the requested output budget.
+The installation's 100,000-token/minute default can reject a single complete
+document before it reaches the model. The example raises that default; an
+explicit per-key policy still overrides it. Ensure that each key's configured
+window can admit the whole request (short custom windows have a proportionally
+smaller allowance) and that its total token/request quotas cover the workload.
+Set upstream read timeouts for the expected prefill/generation duration too.
 
 These are deployment-wide settings. For Docker Compose, put the same values
 into the service environment for API and maintenance/worker processes, then
