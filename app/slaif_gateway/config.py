@@ -277,6 +277,8 @@ class Settings(BaseSettings):
     CHAT_MAX_CHOICES_PER_REQUEST: int = 4
     CHAT_MAX_MESSAGES_PER_REQUEST: int = 128
     CHAT_MAX_MESSAGE_CONTENT_BYTES: int = 262144
+    # Optional bounded generation-option rules, scoped to exact generic providers.
+    CHAT_COMPLETION_EXTENSIONS_JSON: str = ""
     CHAT_MAX_TEXT_PARTS_PER_MESSAGE: int = 64
     CHAT_MAX_VIDEOS_PER_REQUEST: int = 1
     CHAT_MAX_VIDEO_DATA_URL_BYTES: int = 10485760
@@ -883,6 +885,11 @@ class Settings(BaseSettings):
             )
 
     def _validate_request_caps(self) -> None:
+        from slaif_gateway.services.chat_completion_extensions import (
+            parse_chat_completion_extensions,
+        )
+
+        parse_chat_completion_extensions(self.CHAT_COMPLETION_EXTENSIONS_JSON)
         for name in (
             "DEFAULT_MAX_OUTPUT_TOKENS",
             "HARD_MAX_OUTPUT_TOKENS",

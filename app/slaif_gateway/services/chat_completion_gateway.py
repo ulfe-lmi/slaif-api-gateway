@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import time
 import uuid
 from datetime import UTC, datetime
@@ -31,6 +32,7 @@ from slaif_gateway.api.quota_errors import openai_error_from_quota_error
 from slaif_gateway.api.rate_limit_errors import openai_error_from_rate_limit_error
 from slaif_gateway.api.routing_errors import openai_error_from_route_resolution_error
 from slaif_gateway.config import Settings
+from slaif_gateway.services.chat_completion_extensions import parse_chat_completion_extensions
 from slaif_gateway.db.repositories.fx_rates import FxRatesRepository
 from slaif_gateway.db.repositories.owners import OwnersRepository
 from slaif_gateway.db.repositories.keys import GatewayKeysRepository
@@ -175,14 +177,26 @@ def _build_safe_chat_completion_upstream_body(
     *,
     policy_result: ChatCompletionPolicyResult,
     upstream_model: str,
+    configured_extensions: frozenset[str] = frozenset(),
 ) -> dict[str, object]:
     try:
+        # Core fields retain the strict normalized reconstruction contract.
+        # Only already-validated operator extensions are added separately.
+        core_body = {
+            name: value for name, value in policy_result.effective_body.items()
+            if name not in configured_extensions
+        }
         normalized_request = normalize_chat_completion_upstream_request(
-            policy_result.effective_body,
+            core_body,
             requested_model=policy_result.effective_body["model"],
             upstream_model=upstream_model,
         )
-        return build_chat_completion_upstream_body(normalized_request)
+        outbound = build_chat_completion_upstream_body(normalized_request)
+        outbound.update({
+            name: copy.deepcopy(policy_result.effective_body[name])
+            for name in configured_extensions if name in policy_result.effective_body
+        })
+        return outbound
     except (TypeError, ValueError) as exc:
         raise OpenAICompatibleError(
             "Request contains fields that are not approved for upstream forwarding.",
@@ -303,6 +317,15 @@ async def handle_chat_completion(
         if chat_module is None:
             # Existing default path: historical exclude_none=True behavior.
             raw_payload = payload.model_dump(mode="python", exclude_none=True)
+            # A configured extension explicitly supplied as null must reach its
+            # value rule rather than disappearing in the historical null dump.
+            extension_names = parse_chat_completion_extensions(
+                settings.CHAT_COMPLETION_EXTENSIONS_JSON
+            ).names
+            raw_payload.update({
+                name: value for name, value in (payload.model_extra or {}).items()
+                if name in extension_names
+            })
             body = normalize_default_client_request(
                 "/v1/chat/completions", raw_payload
             ).body
@@ -373,6 +396,9 @@ async def handle_chat_completion(
         # Responses-only transports fail closed here).
         _ensure_chat_client_server_pair(chat_module.module_id, route)
     try:
+        parse_chat_completion_extensions(settings.CHAT_COMPLETION_EXTENSIONS_JSON).enforce_provider(
+            policy_result.effective_body, route
+        )
         policy_result = apply_media_input_estimate(policy_result, route_capabilities=route.capabilities, input_ceiling=settings.HARD_MAX_INPUT_TOKENS)
     except RequestPolicyError as exc:
         raise openai_error_from_request_policy_error(exc) from exc
@@ -393,6 +419,9 @@ async def handle_chat_completion(
     upstream_body = _build_safe_chat_completion_upstream_body(
         policy_result=policy_result,
         upstream_model=route.resolved_model,
+        configured_extensions=parse_chat_completion_extensions(
+            settings.CHAT_COMPLETION_EXTENSIONS_JSON
+        ).names,
     )
     rate_limit_reservation = await _reserve_redis_rate_limit(
         authenticated_key=authenticated_key,
@@ -430,6 +459,9 @@ async def handle_chat_completion(
             upstream_body = _build_safe_chat_completion_upstream_body(
                 policy_result=policy_result,
                 upstream_model=route.resolved_model,
+                configured_extensions=parse_chat_completion_extensions(
+                    settings.CHAT_COMPLETION_EXTENSIONS_JSON
+                ).names,
             )
         except Exception:
             # Post-acquisition refresh denial: release any acquired
@@ -1179,6 +1211,9 @@ def _revalidate_chat_completion_after_wait(
             request=request,
         )
         try:
+            parse_chat_completion_extensions(settings.CHAT_COMPLETION_EXTENSIONS_JSON).enforce_provider(
+                new_policy_result.effective_body, new_route
+            )
             new_policy_result = apply_media_input_estimate(new_policy_result, route_capabilities=new_route.capabilities, input_ceiling=settings.HARD_MAX_INPUT_TOKENS)
         except RequestPolicyError as exc:
             raise openai_error_from_request_policy_error(exc) from exc

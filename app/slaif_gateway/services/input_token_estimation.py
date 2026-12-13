@@ -49,6 +49,8 @@ def estimate_serialized_json_input_tokens(value: Any) -> int:
 
 def estimate_non_message_input_tokens(
     provider_body: Mapping[str, Any],
+    *,
+    additional_fields: frozenset[str] = frozenset(),
 ) -> NonMessageInputEstimate:
     """Estimate forwarded non-message fields that can affect provider context.
 
@@ -62,7 +64,7 @@ def estimate_non_message_input_tokens(
         if field_name == "messages":
             continue
         value = provider_body[field_name]
-        if not isinstance(value, Mapping | list):
+        if not isinstance(value, Mapping | list) and field_name not in additional_fields:
             continue
 
         field_bytes = canonical_json_bytes({field_name: value})
@@ -80,10 +82,11 @@ def estimate_chat_completion_input_tokens(
     provider_body: Mapping[str, Any],
     *,
     messages: list[Mapping[str, Any]],
+    additional_fields: frozenset[str] = frozenset(),
 ) -> ChatInputEstimate:
     """Estimate total Chat Completions input tokens for policy and reservation."""
     message_tokens = estimate_message_input_tokens(messages)
-    non_message = estimate_non_message_input_tokens(provider_body)
+    non_message = estimate_non_message_input_tokens(provider_body, additional_fields=additional_fields)
     total = message_tokens + non_message.input_tokens_estimate
 
     return ChatInputEstimate(
