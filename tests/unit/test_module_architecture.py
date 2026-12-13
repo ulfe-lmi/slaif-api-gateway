@@ -320,7 +320,7 @@ def test_chat_create_entrypoint_calls_default_client_module(monkeypatch: pytest.
         raise RuntimeError("default client module called")
 
     monkeypatch.setattr(gateway, "normalize_default_client_request", normalize)
-    payload = SimpleNamespace(model_dump=lambda **_: {"messages": []})
+    payload = SimpleNamespace(model_dump=lambda **_: {"messages": []}, model_extra={})
     with pytest.raises(RuntimeError, match="default client module called"):
         asyncio.run(
             gateway.handle_chat_completion(
