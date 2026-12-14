@@ -372,7 +372,8 @@ every top-level Chat Completions field through a fail-closed registry.
 | Video/alternate image/file/audio content parts | Rejected until separate broader multimodal pricing and accounting support exists; upstream evidence and the safe implementation roadmap are recorded in [`chat-completions-multimodal-investigation.md`](chat-completions-multimodal-investigation.md) |
 | `web_search_options` | Rejected for standard keys; trusted calibration may pass known hosted discovery markers under its bounded policy |
 | `background`, `store=true`, `previous_response_id`, `conversation` | Rejected for Chat Completions; provider-side lifecycle/state features are not implemented on this endpoint |
-| Unknown top-level fields | Rejected in standard and trusted-calibration modes with `unknown_chat_completion_field` |
+| Operator-configured generation fields | `CHAT_COMPLETION_EXTENSIONS_JSON` can admit bounded, typed optional fields such as `chat_template_kwargs.enable_thinking` for exact generic provider slugs; values are validated, preserved, and counted before reservation. Core fields and authority cannot be overridden; wrong providers reject before forwarding. See [configuration](configuration.md#request-caps) |
+| Unknown top-level fields | Rejected in standard and trusted-calibration modes with `unknown_chat_completion_field` unless explicitly described by the bounded operator generation-field policy |
 
 Current request policy also rejects malformed or empty `messages`, too many or
 oversized messages/text/image/file/audio parts, invalid image URLs or data URLs,

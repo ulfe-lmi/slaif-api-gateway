@@ -12,6 +12,7 @@ from slaif_gateway.schemas.policy import ChatCompletionPolicyResult
 from slaif_gateway.services.chat_completion_field_policy import (
     enforce_chat_completion_field_policy,
 )
+from slaif_gateway.services.chat_completion_extensions import parse_chat_completion_extensions
 from slaif_gateway.services.chat_completion_request_caps import (
     enforce_chat_completion_request_caps,
 )
@@ -52,9 +53,12 @@ class ChatCompletionRequestPolicy:
         defer_media_limit: bool = False,
     ) -> ChatCompletionPolicyResult:
         effective_body = copy.deepcopy(dict(body))
+        extensions = parse_chat_completion_extensions(self._settings.CHAT_COMPLETION_EXTENSIONS_JSON)
+        extensions.validate(effective_body)
         enforce_chat_completion_field_policy(
             effective_body,
             capability_policy_mode=capability_policy_mode,
+            configured_extensions=extensions.names,
         )
         enforce_chat_completion_request_caps(
             effective_body,
@@ -81,6 +85,7 @@ class ChatCompletionRequestPolicy:
             input_estimate = estimate_chat_completion_input_tokens(
                 effective_body,
                 messages=messages,
+                additional_fields=extensions.names,
             )
         except ValueError as exc:
             raise InvalidRequestBodyError(

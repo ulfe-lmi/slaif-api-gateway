@@ -1,0 +1,14 @@
+{
+  "chat_template_kwargs": {
+    "providers": ["lan-qwen"],
+    "value": {
+      "kind": "object",
+      "fields": {
+        "enable_thinking": {
+          "required": true,
+          "value": {"kind": "boolean"}
+        }
+      }
+    }
+  }
+}

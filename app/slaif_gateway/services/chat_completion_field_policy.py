@@ -116,6 +116,7 @@ def enforce_chat_completion_field_policy(
     payload: Mapping[str, Any],
     *,
     capability_policy_mode: str = "standard",
+    configured_extensions: frozenset[str] = frozenset(),
 ) -> None:
     """Raise on unknown or unsupported Chat Completions fields before forwarding."""
 
@@ -126,6 +127,8 @@ def enforce_chat_completion_field_policy(
         field_name = str(field)
         classification = CHAT_COMPLETION_FIELD_REGISTRY.get(field_name)
         if classification is None:
+            if field_name in configured_extensions:
+                continue
             raise ChatCompletionFieldPolicyError(_unknown_field_finding(field_name))
 
         finding = _finding_for_known_field(

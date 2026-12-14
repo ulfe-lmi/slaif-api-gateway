@@ -41,7 +41,15 @@ TEST_ONE_TIME_SECRET_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"
 CHAT_COMPLETIONS_ENDPOINT = "/v1/chat/completions"
 
 
-async def _create_test_key(database_url: str) -> tuple[str, uuid.UUID]:
+async def _create_test_key(
+    database_url: str,
+    *,
+    provider: str = "openai",
+    model: str = TEST_MODEL,
+    base_url: str = "https://api.openai.com/v1",
+    api_key_env_var: str = "OPENAI_UPSTREAM_API_KEY",
+    token_limit_total: int = 100_000,
+) -> tuple[str, uuid.UUID]:
     engine = create_async_engine(database_url, future=True)
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     unique_id = uuid.uuid4().hex
@@ -75,29 +83,29 @@ async def _create_test_key(database_url: str) -> tuple[str, uuid.UUID]:
                 ends_at=now + timedelta(days=1),
             )
 
-            provider_config = await providers.get_provider_config_by_provider("openai")
+            provider_config = await providers.get_provider_config_by_provider(provider)
             if provider_config is None:
                 await providers.create_provider_config(
-                    provider="openai",
+                    provider=provider,
                     display_name="OpenAI integration test",
-                    base_url="https://api.openai.com/v1",
-                    api_key_env_var="OPENAI_UPSTREAM_API_KEY",
+                    base_url=base_url,
+                    api_key_env_var=api_key_env_var,
                     notes="Integration test provider config without secrets",
                 )
             else:
                 await providers.update_provider_metadata(
                     provider_config.id,
                     display_name="OpenAI integration test",
-                    base_url="https://api.openai.com/v1",
-                    api_key_env_var="OPENAI_UPSTREAM_API_KEY",
+                    base_url=base_url,
+                    api_key_env_var=api_key_env_var,
                     notes="Integration test provider config without secrets",
                 )
                 await providers.set_provider_enabled(provider_config.id, enabled=True)
 
             await routes.create_model_route(
-                requested_model=TEST_MODEL,
-                provider="openai",
-                upstream_model=TEST_MODEL,
+                requested_model=model,
+                provider=provider,
+                upstream_model=model,
                 match_type="exact",
                 endpoint=CHAT_COMPLETIONS_ENDPOINT,
                 priority=1,
@@ -106,8 +114,8 @@ async def _create_test_key(database_url: str) -> tuple[str, uuid.UUID]:
                 notes="Integration test route",
             )
             await pricing.create_pricing_rule(
-                provider="openai",
-                upstream_model=TEST_MODEL,
+                provider=provider,
+                upstream_model=model,
                 endpoint=CHAT_COMPLETIONS_ENDPOINT,
                 valid_from=now - timedelta(days=1),
                 currency="EUR",
@@ -134,9 +142,9 @@ async def _create_test_key(database_url: str) -> tuple[str, uuid.UUID]:
                     valid_from=now - timedelta(minutes=5),
                     valid_until=now + timedelta(days=1),
                     cost_limit_eur=Decimal("10.000000000"),
-                    token_limit_total=100_000,
+                    token_limit_total=token_limit_total,
                     request_limit_total=100,
-                    allowed_models=[TEST_MODEL],
+                    allowed_models=[model],
                     allowed_endpoints=[CHAT_COMPLETIONS_ENDPOINT],
                     note="Integration test key",
                 )
@@ -351,3 +359,76 @@ async def test_small_tools_and_response_format_forward_and_reserve_total_estimat
     assert raw_schema_marker not in db_payload
     assert FAKE_OPENAI_UPSTREAM_KEY not in db_payload
     assert plaintext_key not in db_payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["accepted", "wrong_provider", "wrong_shape", "null"])
+async def test_configured_extension_long_document_and_accounting(
+    migrated_postgres_url: str, respx_mock, monkeypatch, case: str,
+) -> None:
+    from slaif_gateway.services.request_policy import ChatCompletionRequestPolicy
+
+    # Each case owns a distinct provider/model route so persisted fixtures
+    # cannot change another test's route selection.
+    provider = "tribonian-" + uuid.uuid4().hex[:12]
+    model = provider + "-model"
+    plaintext_key, key_id = await _create_test_key(
+        migrated_postgres_url,
+        provider=provider,
+        model=model,
+        base_url="https://tribonian.example.test/v1",
+        api_key_env_var="TRIBONIAN_TEST_BACKEND_KEY",
+        token_limit_total=1_000_000,
+    )
+    monkeypatch.setenv("TRIBONIAN_TEST_BACKEND_KEY", "fake-tribonian-backend-key")
+    extensions = {"chat_template_kwargs": {
+        "providers": [provider if case != "wrong_provider" else "different-backend"],
+        "value": {"kind": "object", "fields": {
+            "enable_thinking": {"required": True, "value": {"kind": "boolean"}},
+        }},
+    }}
+    configured = _settings(migrated_postgres_url, hard_max_input_tokens=262144).model_copy(update={
+        "CHAT_COMPLETION_EXTENSIONS_JSON": json.dumps(extensions),
+        "CHAT_MAX_MESSAGE_CONTENT_BYTES": 2097152,
+        "HARD_MAX_OUTPUT_TOKENS": 32768,
+    })
+    document = ("Synthetic article: člen zakona. " * 20000)[:400000]
+    request = {
+        "model": model,
+        "messages": [{"role": "system", "content": document}],
+        "max_tokens": 16000,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    if case == "wrong_shape":
+        request["chat_template_kwargs"] = {"enable_thinking": "false"}
+    elif case == "null":
+        request["chat_template_kwargs"] = None
+    upstream = respx_mock.post("https://tribonian.example.test/v1/chat/completions").mock(
+        return_value=httpx.Response(200, json={
+            "id": "chatcmpl-tribonian-fixture", "object": "chat.completion",
+            "model": model, "choices": [],
+            "usage": {"prompt_tokens": 100000, "completion_tokens": 16000, "total_tokens": 116000},
+        })
+    )
+    with TestClient(create_app(configured)) as client:
+        response = client.post(CHAT_COMPLETIONS_ENDPOINT, json=request, headers={
+            "Authorization": "Bearer " + plaintext_key,
+        })
+    if case != "accepted":
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "invalid_chat_completion_extension"
+        assert not upstream.called
+        assert await _side_effect_counts(migrated_postgres_url, key_id) == (0, 0)
+        return
+    assert response.status_code == 200, response.text
+    forwarded = json.loads(upstream.calls[0].request.content)
+    assert forwarded["messages"][0]["content"] == document
+    assert forwarded["max_tokens"] == 16000
+    assert forwarded["chat_template_kwargs"] == {"enable_thinking": False}
+    assert upstream.calls[0].request.headers["authorization"] == "Bearer fake-tribonian-backend-key"
+    key, reservation, ledger = await _latest_state(migrated_postgres_url, key_id)
+    expected = ChatCompletionRequestPolicy(configured).apply(request)
+    assert reservation.reserved_tokens == expected.estimated_input_tokens + 16000
+    assert reservation.status == ledger.accounting_status == "finalized"
+    assert key.tokens_used_total == ledger.total_tokens == 116000
+    assert key.tokens_reserved_total == key.requests_reserved_total == 0

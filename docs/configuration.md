@@ -546,6 +546,26 @@ this bootstrap command.
 
 ## Request Caps
 
+`CHAT_COMPLETION_EXTENSIONS_JSON` (default blank/disabled) configures optional
+Chat generation fields for exact generic `openai_compatible` provider slugs.
+The JSON maps a field name to `{"providers":["lan-qwen"],"value":RULE}`.
+`RULE` uses the existing bounded compatibility value grammar (`boolean`,
+bounded `integer`/`number`/UTF-8 `string`, finite `enum`, closed `object`,
+bounded `array`, `null`, or `one_of`). An object lists `fields`, each with
+`required` and `value`; undeclared nested names are rejected. See the
+[Tribonian configuration example](../examples/tribonian/README.md) for
+`chat_template_kwargs.enable_thinking` and whole-document/output sizing.
+
+Configuration is bounded to 65,536 UTF-8 bytes, 16 fields and 32 exact provider
+slugs per field, plus the existing rule depth/node/value ceilings. Duplicate
+JSON keys, invalid shapes, core-field overrides, authority-bearing names, and
+the built-in OpenAI/OpenRouter providers refuse startup. Field values are
+validated before admission; provider scope is checked after route resolution
+and again after lazy waiting, before pricing, reservation, or forwarding.
+Accepted values are preserved and conservatively counted in input estimates,
+including scalar extensions. This is not arbitrary passthrough or hosted-tool
+authorization. Recreate/restart processes to load configuration changes.
+
 - `DEFAULT_MAX_OUTPUT_TOKENS` is injected when a supported request omits output
   token controls.
 - `HARD_MAX_OUTPUT_TOKENS` clips valid positive output requests above the configured maximum; explicit smaller values are preserved. Pricing and quota reserve the clipped value, not the original larger request or the default.

@@ -1,5 +1,11 @@
 # Compatibility Matrix
 
+Optional generic Chat generation fields are default-denied and can be enabled
+per exact generic provider through bounded `CHAT_COMPLETION_EXTENSIONS_JSON`
+value rules. The [Tribonian example](../examples/tribonian/README.md) describes
+thinking controls and whole-document/output sizing. This is configurable
+request support, not qualification of an arbitrary Qwen/vLLM or Tribonian build.
+
 Codex qualification readiness preserves frozen client catalogs while checking
 current route allowances. A route default may exceed the historical client's
 maximum requested output when it fits the current route maximum; see the

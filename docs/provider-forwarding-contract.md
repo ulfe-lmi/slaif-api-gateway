@@ -1088,6 +1088,17 @@ cache-write/long-context cost is not provider-invoice truth.
 
 ## Body Mutation Contract
 
+Optional Chat generation fields can be configured through
+`CHAT_COMPLETION_EXTENSIONS_JSON`. The default remains disabled. The existing
+bounded value-rule interpreter validates the exact configured shape before
+admission; the resolved route must be an explicitly listed generic
+`openai_compatible` provider. Provider scope is rechecked after lazy waiting.
+Accepted values reach the upstream unchanged and their serialized bytes,
+including scalar values, contribute to the input/quota estimate. Configuration
+cannot override core fields, OpenAI/OpenRouter behavior, provider credentials,
+hosted authority, or accounting. Unknown fields and mismatched providers remain
+denied. This configurable allowance does not establish live model qualification.
+
 | Field | Behavior | Reason |
 | --- | --- | --- |
 | `model` | Mutated upstream | Replaced with route `upstream_model` for aliases and provider-specific naming |

@@ -34,6 +34,11 @@ For language-model backend quirks, [configurable upstream LLM profiles](docs/ups
 select reviewed pass-through, llama.cpp/Qwen instruction placement, and native-vLLM
 tool translations through one shared adapter.
 
+For application-specific Chat generation options, [bounded provider-scoped
+configuration](examples/tribonian/README.md) can allow fields such as vLLM's
+`chat_template_kwargs` without another source patch. Message and output budgets
+remain configurable independently of the model's actual context capacity.
+
 ## Get started
 
 For Codex dialect settings, use [external client compatibility presets](docs/client-compatibility-presets.md).
