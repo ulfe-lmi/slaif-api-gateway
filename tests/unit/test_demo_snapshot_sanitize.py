@@ -2414,7 +2414,7 @@ def test_sanitize_tx_failure_keeps_raw_unverified(tmp_path: Path, monkeypatch: p
         "entity_ids": {k: [] for k in dsan._ENTITY_TABLE},
     }
 
-    async def _good_prestate(_conn, _inventory, _seed, _deadline):
+    async def _good_prestate(_conn, _inventory, _seed, _deadline, **_budgets):
         return pre
 
     async def _boom(*_a, **_k):
@@ -2451,7 +2451,7 @@ def test_sanitize_verifier_failure_keeps_raw_unverified(tmp_path: Path, monkeypa
         "entity_ids": {k: [] for k in dsan._ENTITY_TABLE},
     }
 
-    async def _good_prestate(_conn, _inventory, _seed, _deadline):
+    async def _good_prestate(_conn, _inventory, _seed, _deadline, **_budgets):
         return pre
 
     async def _ok_tx(*_a, **_k):
@@ -2492,7 +2492,7 @@ def test_sanitize_success_promotes_to_sanitized_unpublished(tmp_path: Path, monk
         "entity_ids": {k: [] for k in dsan._ENTITY_TABLE},
     }
 
-    async def _good_prestate(_conn, _inventory, _seed, _deadline):
+    async def _good_prestate(_conn, _inventory, _seed, _deadline, **_budgets):
         return pre
 
     async def _ok_tx(*_a, **_k):
@@ -2539,7 +2539,7 @@ def test_sanitize_mixed_batch_reports_counts(tmp_path: Path, monkeypatch: pytest
         "entity_ids": {k: [] for k in dsan._ENTITY_TABLE},
     }
 
-    async def _good_prestate(_conn, _inventory, _seed, _deadline):
+    async def _good_prestate(_conn, _inventory, _seed, _deadline, **_budgets):
         return pre
 
     async def _tx(_conn, _pre, _maps, _data, _seed, _deadline):

@@ -35,6 +35,34 @@ not the current state. The current state is:
 - With zero active fake-admin accounts every `/fakeadmin` and
   `/admin` path is a fixed 404 (no fake login surface).
 
+## Larger installed snapshots
+
+The worker supports finite operator-configured sanitizer row budgets through
+`DEMO_SNAPSHOT_MAX_ROWS_PER_TABLE` (default 100,000, maximum 5,000,000) and
+`DEMO_SNAPSHOT_MAX_TOTAL_ROWS` (default 500,000, maximum 20,000,000).
+Both are checked before identity materialization. Full row counts and
+relationships remain verified; no history is sampled or silently discarded.
+Wide rows are read through a transaction-scoped PostgreSQL cursor in batches
+of 500 while their primary keys are remapped. The cursor is closed before
+foreign keys are recreated. Export bytes, elapsed deadlines and copy-count
+limits remain independently enforced; operators must size all of them for
+successful full-copy verification.
+
+The display-only route projection also covers installed Local Coding/native
+vLLM contracts, upstream LLM selectors, packaged public Codex declarations,
+context admission and OpenAI/OpenRouter catalog provenance. Transport route
+names and upstream profile IDs/digests are fictionalized per copy. The same
+upstream profile mapping is used in captured file-backed configuration.
+Transport fields reuse the strict product parsers; unknown fields, malformed
+contracts and secret-shaped values remain rejected. No displayed selector
+registers a profile or grants forwarding authority. Native video metadata
+continues to require its complete bounded media policy.
+
+These current rules supersede the fixed row-budget and unsupported transport
+limitations recorded in the historical stages below. Enable the public proxy
+only after a complete database/files snapshot and a read-only dashboard
+session have succeeded on the installation.
+
 ## Current-state route matrix
 
 Final-head router inventory: **103 mounted admin GET routes** (root's
@@ -678,7 +706,7 @@ admin panel needs one).
 | Catalog custody (`CATALOG_REFRESH_ROOT` + `CATALOG_REFRESH_SEAL_KEY`, both-or-neither) | The seven sealed-run content files of every retained run (authenticated through the existing seal seam), bounded job uploads, the six proposal artifacts, five per-package files (fixed product preset vocabulary) and the admin-visible job records. The seal key, manifest/receipt and locks are NEVER captured. | Typed per-kind projections: IDs remapped per copy (demo run/job/upload ids), free text (notes, progress, error detail, URLs) neutralized, capabilities against the closed catalog vocabulary, row-count maps against the four closed catalog table names, job records against the product's finite family/status vocabularies. |
 | Branding (`SLAIF_BRANDING_DIR`) | The five fixed slots, selected by the existing validated resolution law. | EVERY slot displays the shipped neutral substitute (packaged logo / empty stylesheet); the operator's own CSS/images are recorded privately (name/type) and never copied. A present candidate the resolution law rejects (invalid content, ambiguous dual candidate, non-regular file) fails closed. |
 | Completion profiles (`COMPLETION_SERVICE_PROFILE_DIR`) | Profile ID stems only (`<id>.json`, shared loader law); profile BODIES are never read. | A choice projection with per-copy fictional profile ids; the private custody manifest keeps the private stem map for link consistency. Group/world-writable or unreadable profile files fail closed. |
-| Upstream LLM profiles (`UPSTREAM_LLM_PROFILES_FILE`) | The operator profile document (bounded size). | Typed projection: finite protocol fields preserved, operator profile ids fictionalized per copy, digest recomputed. |
+| Upstream LLM profiles (`UPSTREAM_LLM_PROFILES_FILE`) | The operator profile document (bounded size). | Typed projection: finite protocol fields preserved, operator profile ids and digests fictionalized using the copied-route mapping. |
 | Packaged data + `PUBLIC_BASE_URL` | Nothing is copied. | Packaged Codex presets/profile/upstream-LLM defaults are referenced by pinned digests only; the operator `PUBLIC_BASE_URL` is recorded as a PRESENCE MARKER — its value never enters any artifact (stage 224 renders profile downloads against the demo hostname, not the live URL). |
 
 ### Resource bounds (worker-enforced, feature-local)

@@ -70,6 +70,7 @@ from slaif_gateway.config import Settings
 from slaif_gateway.services import demo_snapshot as ds
 from slaif_gateway.services import demo_snapshot_sanitize as dss
 from slaif_gateway.services.demo_snapshot_sanitize import (
+    remap_hex64,
     demo_profile_id,
     remap_str_id,
     remap_uuid,
@@ -2100,22 +2101,23 @@ def _san_llm_profiles(raw: bytes, seed: bytes) -> bytes:
         raise _unsupported("A demo upstream LLM profile document has an unexpected shape.")
     profiles = []
     items = _list_of(doc["profiles"], "llm_profiles.profiles")
-    for index, item in enumerate(items):
+    for item in items:
         try:
             profile = LLMProfile.model_validate(item)
         except Exception:
             raise _unsupported(
                 "A demo upstream LLM profile has an unrecognized schema."
             ) from None
-        # Operator profile IDs are fictionalized per copy; the finite
-        # protocol fields and the recomputed digest remain.
+        # Operator profile IDs and their identifying digests are remapped
+        # with the same per-copy law as the copied route selectors.
+        # Only the finite protocol fields remain unchanged.
         profiles.append(
             {
-                "profile_id": f"demo-llm-profile-{index + 1:02d}",
+                "profile_id": demo_profile_id(seed, profile.profile_id),
                 "revision": profile.revision,
                 "instruction_placement": profile.instruction_placement,
                 "tool_encoding": profile.tool_encoding,
-                "sha256": profile.sha256,
+                "sha256": remap_hex64(seed, b"llm-profile", profile.sha256),
             }
         )
     return _dump(
@@ -4059,7 +4061,7 @@ def _v_doc_package_manifest(document: dict[str, object]) -> None:
 
 
 _LLM_PLACEMENTS = frozenset({"preserve", "leading_system_developer"})
-_LLM_ENCODINGS = frozenset({"preserve", "native_vllm"})
+_LLM_ENCODINGS = frozenset({"preserve", "native_vllm", "function_tools"})
 
 
 def _v_doc_llm_profiles(document: dict[str, object]) -> None:
@@ -4073,7 +4075,7 @@ def _v_doc_llm_profiles(document: dict[str, object]) -> None:
                 {
                     "profile_id": lambda v: None
                     if isinstance(v, str)
-                    and re.fullmatch(r"demo-llm-profile-\d{2,4}", v)
+                    and _DEMO_PROFILE_ID_RE.fullmatch(v)
                     else (_ for _ in ()).throw(_v_unexpected()),
                     "revision": _v_int(1, 2147483647),
                     "instruction_placement": lambda v: None

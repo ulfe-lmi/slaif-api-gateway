@@ -874,6 +874,45 @@ def custody(san_env: _Env, tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def test_configured_budget_and_cursor_remap_every_row(san_env: _Env, custody: Path) -> None:
+    """Exceed two scan batches; remapping the scan key cannot skip rows."""
+    from dataclasses import replace
+
+    env = san_env
+    config = _config_for(env, custody)
+    ids = [uuid.uuid4() for _ in range(1003)]
+
+    async def scenario():
+        source = await _connect(env.source)
+        try:
+            await source.executemany(
+                "INSERT INTO owners (id,name,surname,email,is_active,created_at,updated_at) "
+                "VALUES ($1,$2,$3,$4,true,now(),now())",
+                [(u, CN, CN, f"batch-{u}@example.test") for u in ids],
+            )
+            raw = await asyncio.to_thread(ds.run_snapshot_job, config)
+            assert raw.state == ds.STATE_RAW_UNVERIFIED, raw.failure_code
+            refused = await asyncio.to_thread(dsan.sanitize_copies,
+                replace(config, max_rows_per_table=1000))
+            assert refused.failure_code == ds.CODE_SANITIZE_FAILED
+            result = await asyncio.to_thread(dsan.sanitize_copies,
+                replace(config, max_rows_per_table=2000))
+            assert result.state == "SANITIZED", result.failure_code
+            copy = await _connect_target_db(env, raw.target_db)
+            try:
+                stored = {r["id"] for r in await copy.fetch("SELECT id FROM owners")}
+                seed = raw.job_id.encode()
+                assert {dsan.remap_uuid(seed, u) for u in ids} <= stored
+                assert not set(ids) & stored
+            finally:
+                await copy.close()
+        finally:
+            await source.execute("DELETE FROM owners WHERE id=ANY($1::uuid[])", ids)
+            await source.close()
+
+    asyncio.run(scenario())
+
+
 def test_full_chain_promotes_sanitized_copy(san_env: _Env, custody: Path) -> None:
     env = san_env
     config = _config_for(env, custody)

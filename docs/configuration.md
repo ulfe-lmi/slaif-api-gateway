@@ -1780,6 +1780,8 @@ and operator-setup reference.
 | `DEMO_SNAPSHOT_MAX_ELAPSED_SECONDS` | `300` | Hard per-job elapsed-time cap covering create, dump and restore. |
 | `DEMO_SNAPSHOT_RETENTION_SECONDS` | `3600` | Retention window for `RAW_UNVERIFIED` copies before expiry cleanup. |
 | `DEMO_SNAPSHOT_MAX_COPIES` | `4` | Finite copy budget enforced on every run (oldest first). |
+| `DEMO_SNAPSHOT_MAX_ROWS_PER_TABLE` | `100000` | Sanitizer per-table admission budget; positive, at most 5,000,000. Checked before materialization. |
+| `DEMO_SNAPSHOT_MAX_TOTAL_ROWS` | `500000` | Sanitizer aggregate admission budget; positive, at most 20,000,000. No truncation or sampling. |
 
 Behavioral guarantees: race-safe single-worker cross-process fence (kernel
 `flock`); the dump is limited to the `public` business schema by a positive

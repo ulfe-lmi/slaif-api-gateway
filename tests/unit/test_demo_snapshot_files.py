@@ -1678,8 +1678,8 @@ def test_llm_profiles_fictionalize_operator_ids() -> None:
     assert doc["schema"] == dsf.DEMO_SCHEMA_VERSION
     assert doc["kind"] == dsf.KIND_LLM_PROFILES
     assert [p["profile_id"] for p in doc["profiles"]] == [
-        "demo-llm-profile-01",
-        "demo-llm-profile-02",
+        dsf.demo_profile_id(b"seed-1", json.loads(_llm_profiles_raw())["profiles"][0]["profile_id"]),
+        dsf.demo_profile_id(b"seed-1", json.loads(_llm_profiles_raw())["profiles"][1]["profile_id"]),
     ]
     assert all(
         re.fullmatch(r"[0-9a-f]{64}", p["sha256"]) for p in doc["profiles"]

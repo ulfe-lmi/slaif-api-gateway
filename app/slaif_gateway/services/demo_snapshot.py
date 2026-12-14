@@ -184,6 +184,16 @@ class DemoSnapshotConfig:
     max_elapsed_seconds: float
     retention_seconds: int
     max_copies: int
+    max_rows_per_table: int = 100_000
+    max_total_rows: int = 500_000
+
+    def __post_init__(self) -> None:
+        # Direct worker/test callers also pass this dataclass; a manually
+        # constructed config cannot bypass Settings' finite ceilings.
+        for value, maximum in ((self.max_rows_per_table, 5_000_000),
+                               (self.max_total_rows, 20_000_000)):
+            if type(value) is not int or not 1 <= value <= maximum:
+                raise DemoSnapshotError(CODE_MISCONFIGURED, "Demo sanitizer row budget is invalid.")
 
 
 def config_from_settings(settings: Settings) -> DemoSnapshotConfig:
@@ -271,6 +281,8 @@ def config_from_settings(settings: Settings) -> DemoSnapshotConfig:
         max_elapsed_seconds=float(settings.DEMO_SNAPSHOT_MAX_ELAPSED_SECONDS),
         retention_seconds=int(settings.DEMO_SNAPSHOT_RETENTION_SECONDS),
         max_copies=int(settings.DEMO_SNAPSHOT_MAX_COPIES),
+        max_rows_per_table=int(settings.DEMO_SNAPSHOT_MAX_ROWS_PER_TABLE),
+        max_total_rows=int(settings.DEMO_SNAPSHOT_MAX_TOTAL_ROWS),
     )
 
 
