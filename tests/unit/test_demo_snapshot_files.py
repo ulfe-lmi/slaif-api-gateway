@@ -1678,8 +1678,8 @@ def test_llm_profiles_fictionalize_operator_ids() -> None:
     assert doc["schema"] == dsf.DEMO_SCHEMA_VERSION
     assert doc["kind"] == dsf.KIND_LLM_PROFILES
     assert [p["profile_id"] for p in doc["profiles"]] == [
-        "demo-llm-profile-01",
-        "demo-llm-profile-02",
+        dsf.demo_profile_id(b"seed-1", json.loads(_llm_profiles_raw())["profiles"][0]["profile_id"]),
+        dsf.demo_profile_id(b"seed-1", json.loads(_llm_profiles_raw())["profiles"][1]["profile_id"]),
     ]
     assert all(
         re.fullmatch(r"[0-9a-f]{64}", p["sha256"]) for p in doc["profiles"]
@@ -2141,3 +2141,78 @@ def test_demo_run_id_mapping_law_224y() -> None:
     # Zero raw-ID/seed exposure.
     assert raw not in slug
     assert "224y" not in slug
+
+
+@pytest.mark.parametrize("family", ["chat_completions", "responses"])
+def test_normalized_catalog_accepts_producer_runtime_capabilities(family: str) -> None:
+    from slaif_gateway.services.provider_catalog_proposal import (
+        _build_chat_capabilities, _build_responses_capabilities,
+    )
+    caps = (
+        _build_chat_capabilities(
+            supported_parameters=["tools"], input_modalities=["text"],
+            output_modalities=["text"], supports_streaming=True,
+            provider="openrouter", supports_cached_input_usage=False,
+        ) if family == "chat_completions" else _build_responses_capabilities(
+            supported_parameters=["tools"], supports_streaming=True, provider="openrouter",
+        )
+    )
+    from slaif_gateway.services.catalog_refresh.bundle import ROUTE_TSV_FIELDS
+    row = ["model-a", "exact", "/v1/" + family.replace("_", "/"), "openrouter",
+           "model-a", "10", "true", "true", "true", json.dumps(caps), CANARY]
+    tsv = ("\t".join(ROUTE_TSV_FIELDS) + "\n" + "\t".join(row) + "\n").encode()
+    display_tsv = dsf._san_route_tsv(tsv, b"seed")
+    assert CANARY not in display_tsv.decode()
+    dsf._verify_tsv_policy(dsf.KIND_ROUTE_TSV, display_tsv)
+    with pytest.raises(ds.DemoSnapshotError):
+        dsf._verify_tsv_policy(dsf.KIND_ROUTE_TSV, display_tsv.replace(b'openrouter"', CANARY.encode() + b'"'))
+    doc = json.loads(_normalized_raw())
+    doc["models"][0]["capabilities"] = caps
+    doc["route_candidates"][0]["capabilities"] = caps
+    out = dsf._san_normalized_json(json.dumps(doc).encode(), b"seed")
+    assert json.loads(out)["models"][0]["capabilities"] == caps
+    dsf._verify_json_policy(dsf.KIND_NORMALIZED_JSON, out)
+    stored = json.loads(out)
+    stored["models"][0]["capabilities"]["provider_catalog_source"] = CANARY
+    with pytest.raises(ds.DemoSnapshotError):
+        dsf._verify_json_policy(dsf.KIND_NORMALIZED_JSON, json.dumps(stored).encode())
+    doc["models"][0]["capabilities"]["unknown"] = {"secret": CANARY}
+    with pytest.raises(ds.DemoSnapshotError):
+        dsf._san_normalized_json(json.dumps(doc).encode(), b"seed")
+
+
+def test_package_manifest_uses_producer_safety_modes_and_rejects_free_text() -> None:
+    from slaif_gateway.services.provider_catalog_proposal import (
+        OPENROUTER_PACKAGE_ORDER, _package_metadata,
+    )
+    doc = json.loads(_package_manifest_raw())
+    for name in OPENROUTER_PACKAGE_ORDER:
+        mode = _package_metadata(name)[5]
+        doc["safety_mode"] = mode
+        out = dsf._san_package_manifest(json.dumps(doc).encode(), b"seed")
+        assert json.loads(out)["safety_mode"] == mode
+        dsf._verify_json_policy(dsf.KIND_PACKAGE_MANIFEST, out)
+    doc["safety_mode"] = CANARY
+    with pytest.raises(ds.DemoSnapshotError):
+        dsf._san_package_manifest(json.dumps(doc).encode(), b"seed")
+    stored = json.loads(out)
+    stored["safety_mode"] = CANARY
+    with pytest.raises(ds.DemoSnapshotError):
+        dsf._verify_json_policy(dsf.KIND_PACKAGE_MANIFEST, json.dumps(stored).encode())
+
+
+def test_catalog_captures_dashboard_package_set_without_reading_unaddressable_dirs(tmp_path, umask_022) -> None:
+    root, key = _catalog_tree(tmp_path)
+    packages = root / "proposals" / ("ab" * 16) / "packages"
+    known = packages / "openrouter-chat-text"
+    known.mkdir(parents=True)
+    (known / "package-manifest.json").write_bytes(_package_manifest_raw())
+    hidden = packages / "not-a-dashboard-preset"
+    hidden.mkdir()
+    (hidden / "package-manifest.json").write_text(CANARY)  # invalid JSON, must never be read
+    capture = _capture(_config(tmp_path, catalog_root=root, catalog_seal_key=key))
+    leaves = [leaf for leaf in capture.leaves if leaf.kind == dsf.KIND_PACKAGE_MANIFEST]
+    assert len(leaves) == 1
+    assert "openrouter-chat-text" in leaves[0].logical_name
+    assert CANARY not in leaves[0].data.decode()
+    dsf._verify_json_policy(leaves[0].kind, leaves[0].data)
