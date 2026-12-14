@@ -45,8 +45,8 @@ relationships remain verified; no history is sampled or silently discarded.
 Checksums aggregate fixed-size per-row hashes instead of sorting and
 concatenating whole JSON/text payloads. Wide rows are read through a
 transaction-scoped PostgreSQL cursor in batches of 500 while their primary
-keys are remapped. The cursor is closed before
-foreign keys are recreated. Export bytes, elapsed deadlines and copy-count
+keys are remapped, with one set-based database update per batch. The cursor
+is closed before foreign keys are recreated. Export bytes, elapsed deadlines and copy-count
 limits remain independently enforced; operators must size all of them for
 successful full-copy verification.
 

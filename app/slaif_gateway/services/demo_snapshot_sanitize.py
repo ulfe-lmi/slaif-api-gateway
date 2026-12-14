@@ -3347,15 +3347,24 @@ async def _run_sanitizer_tx(
                     ds.CODE_SANITIZE_FAILED,
                     "Demo copy table exceeded the bounded row budget.",
                 )
-            n_set = len(plan.set_cols)
+            # One set-based update per bounded batch avoids one database
+            # execution per history row. Types come exclusively from the
+            # already verified catalog signature, never request input.
+            bindings = (*plan.set_cols, *plan.pk)
+            names = [f"c{i}" for i in range(len(bindings))]
+            arrays = ", ".join(
+                f"${i + 1}::{columns[c][0]}[]" for i, c in enumerate(bindings)
+            )
             assignments = ", ".join(
-                f"{_q(c)} = ${i + 1}" for i, c in enumerate(plan.set_cols)
+                f"{_q(c)} = v.{_q(names[i])}" for i, c in enumerate(plan.set_cols)
             )
             where = " AND ".join(
-                f"{_q(c)} = ${n_set + i + 1}" for i, c in enumerate(plan.pk)
+                f"target.{_q(c)} = v.{_q(names[len(plan.set_cols) + i])}"
+                for i, c in enumerate(plan.pk)
             )
             update_sql = (
-                f"UPDATE public.{_q(table)} SET {assignments} WHERE {where}"
+                f"UPDATE public.{_q(table)} AS target SET {assignments} "
+                f"FROM unnest({arrays}) AS v({', '.join(_q(n) for n in names)}) WHERE {where}"
             )
             # A server-side cursor keeps a stable statement snapshot even
             # while the primary keys are remapped. Never paginate on the
@@ -3383,7 +3392,12 @@ async def _run_sanitizer_tx(
                         )
                     values.extend(row[c] for c in plan.pk)
                     params.append(tuple(values))
-                await conn.executemany(update_sql, params)
+                vectors = [list(values) for values in zip(*params)]
+                result = await conn.execute(update_sql, *vectors)
+                if result != f"UPDATE {len(chunk)}":
+                    raise ds.DemoSnapshotError(
+                        ds.CODE_SANITIZE_FAILED, "Demo copy batch update was incomplete."
+                    )
                 start += len(chunk)
                 _ensure_before_deadline(deadline)
             # Close the portal before FK recreation: PostgreSQL forbids
