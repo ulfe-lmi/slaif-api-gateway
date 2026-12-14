@@ -89,3 +89,11 @@ def test_packaged_codex_declaration_is_public_and_preserved():
     raw = {"codex_profile": build_codex_profile_declaration(PROFILE_ID)}
     assert json.loads(san._transform_route_capabilities(raw, b"copy")) == raw
     assert san._verify_route_capabilities(raw, frozenset())
+
+
+def test_function_tools_profile_display_uses_current_finite_encoding():
+    raw = json.dumps({"schema_version": 1, "profiles": [{"profile_id": "custom-profile",
+        "revision": 1, "instruction_placement": "preserve", "tool_encoding": "function_tools"}]}).encode()
+    captured = files._san_llm_profiles(raw, b"copy")
+    files._verify_json_policy(files.KIND_LLM_PROFILES, captured)
+    assert json.loads(captured)["profiles"][0]["tool_encoding"] == "function_tools"

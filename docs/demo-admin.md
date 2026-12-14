@@ -42,8 +42,10 @@ The worker supports finite operator-configured sanitizer row budgets through
 `DEMO_SNAPSHOT_MAX_TOTAL_ROWS` (default 500,000, maximum 20,000,000).
 Both are checked before identity materialization. Full row counts and
 relationships remain verified; no history is sampled or silently discarded.
-Wide rows are read through a transaction-scoped PostgreSQL cursor in batches
-of 500 while their primary keys are remapped. The cursor is closed before
+Checksums aggregate fixed-size per-row hashes instead of sorting and
+concatenating whole JSON/text payloads. Wide rows are read through a
+transaction-scoped PostgreSQL cursor in batches of 500 while their primary
+keys are remapped. The cursor is closed before
 foreign keys are recreated. Export bytes, elapsed deadlines and copy-count
 limits remain independently enforced; operators must size all of them for
 successful full-copy verification.

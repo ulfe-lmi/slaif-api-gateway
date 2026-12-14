@@ -874,6 +874,25 @@ def custody(san_env: _Env, tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+def test_wide_row_checksum_preserves_order_independence_and_duplicates(san_env: _Env) -> None:
+    async def scenario():
+        conn = await _connect(san_env.source)
+        try:
+            await conn.execute("CREATE TABLE public.demo_checksum_probe (value text)")
+            values = [("a" * 65536,), ("b" * 65536,), ("a" * 65536,)]
+            await conn.executemany("INSERT INTO public.demo_checksum_probe VALUES ($1)", values)
+            first = await dsan._column_md5(conn, "demo_checksum_probe", ["value"])
+            await conn.execute("TRUNCATE public.demo_checksum_probe")
+            await conn.executemany("INSERT INTO public.demo_checksum_probe VALUES ($1)", list(reversed(values)))
+            assert await dsan._column_md5(conn, "demo_checksum_probe", ["value"]) == first
+            await conn.execute("INSERT INTO public.demo_checksum_probe VALUES ($1)", values[0][0])
+            assert await dsan._column_md5(conn, "demo_checksum_probe", ["value"]) != first
+        finally:
+            await conn.execute("DROP TABLE IF EXISTS public.demo_checksum_probe")
+            await conn.close()
+    asyncio.run(scenario())
+
+
 def test_configured_budget_and_cursor_remap_every_row(san_env: _Env, custody: Path) -> None:
     """Exceed two scan batches; remapping the scan key cannot skip rows."""
     from dataclasses import replace

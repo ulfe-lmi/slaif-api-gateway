@@ -2567,8 +2567,11 @@ async def _column_md5(
         f"COALESCE({_q(c)}::text, E'\\N')" for c in columns
     )
     row = await conn.fetchrow(
+        # Bound the sorted/aggregated material to 32 bytes per row rather
+        # than concatenating whole JSON/text payloads. Both independent
+        # passes use the same multiset proof, retaining duplicate counts.
         f"SELECT md5(coalesce(string_agg(r, '|' ORDER BY r), '')) AS h "
-        f"FROM (SELECT ({expr}) AS r FROM public.{_q(table)}) z"
+        f"FROM (SELECT md5({expr}) AS r FROM public.{_q(table)}) z"
     )
     return str(row["h"])
 
