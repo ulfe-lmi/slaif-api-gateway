@@ -2196,3 +2196,15 @@ reasoning and actual tool/compaction references still require same-key
 ownership. Verified plain client-tool history is portable, while opaque
 reasoning/compaction retains its route/provider/model binding; this distinction does not
 allow unknown opaque references or tools to bypass verification.
+
+
+## Isolated demo snapshot handoff
+
+The fake-admin dashboard uses independently verified sanitized copies with a
+bounded lifetime. Cleanup retains a verified copy that has never issued a
+browser session while its account is enabled at the recorded credential
+generation and the copy has not expired. This preserves the first browser
+handoff without extending the copy lifetime. Once issued sessions are released,
+or the account is disabled/reset, or the copy expires, the existing cleanup
+rules apply. No role grants or normal gateway key policy change. See
+[the demo-admin runbook](demo-admin.md).

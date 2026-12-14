@@ -35,6 +35,12 @@ not the current state. The current state is:
 - With zero active fake-admin accounts every `/fakeadmin` and
   `/admin` path is a fixed 404 (no fake login surface).
 
+Verified copies awaiting their first browser session are retained until the
+existing copy expiry while the account remains enabled at the same credential
+generation. Cleanup must distinguish this unclaimed handoff from a previously
+issued session that was logged out. Expiry, account disable/reset, and logout
+still release copies for cleanup; no copy lifetime or role grant is widened.
+
 ## Larger installed snapshots
 
 The worker supports finite operator-configured sanitizer row budgets through

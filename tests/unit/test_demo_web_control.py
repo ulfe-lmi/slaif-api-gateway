@@ -191,6 +191,9 @@ class FakeRequestsRepo:
                 return _Row(data)
         return None
 
+    async def count_sessions_for_request(self, request_id: uuid.UUID) -> int:
+        return sum(1 for s in self.sessions.values() if s["request_id"] == request_id)
+
     async def count_active_sessions_for_request(self, request_id: uuid.UUID) -> int:
         return sum(
             1
@@ -971,4 +974,26 @@ def test_two_logins_distinct_requests_and_copies() -> None:
         bound = [r for r in req.requests.values() if r["worker_job_id"] is not None]
         assert len(bound) == 2
 
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("release", ["expiry", "disable", "reset", "logout"])
+def test_verified_copy_waits_for_first_session_and_keeps_finite_cleanup(release: str) -> None:
+    async def run():
+        svc, req, accounts = _svc()
+        verified = await _full_cycle(svc, job=31, target=31)
+        with pytest.raises(DemoWebControlError) as exc:
+            await svc.mark_cleanup_pending(request_id=verified.id)
+        assert exc.value.code == "web_cleanup_refused_pending_handoff"
+        assert req.requests[verified.id]["state"] == "verified_unpublished"
+        if release == "expiry":
+            _age_request(req, verified.id, expires=datetime.now(timezone.utc) - timedelta(seconds=1))
+        elif release == "disable":
+            accounts.accounts[ACCOUNT] = (False, 0)
+        elif release == "reset":
+            accounts.accounts[ACCOUNT] = (True, 1)
+        else:
+            issued = await svc.create_session(account_id=ACCOUNT, request_id=verified.id)
+            await svc.revoke_session(account_id=ACCOUNT, token=issued.token)
+        assert (await svc.mark_cleanup_pending(request_id=verified.id)).state == "cleanup_pending"
     asyncio.run(run())

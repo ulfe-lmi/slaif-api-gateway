@@ -1047,8 +1047,10 @@ class DemoWebControlService:
     ) -> DemoSnapshotRequestProjection:
         """Worker: mark cleanup pending (idempotent).
 
-        From verified_unpublished ONLY when no USABLE live session still
-        binds the copy (or the copy has expired). A live session makes
+        From verified_unpublished ONLY after a session was issued and no
+        USABLE live session still binds the copy (or it has expired or
+        its account was revoked). Never-issued copies retain their finite
+        handoff opportunity through the existing copy expiry. A live session makes
         the copy usable ONLY while the bound account is still enabled
         with the recorded credential generation - the per-use recheck
         law of session validation. An account disable or credential
@@ -1075,6 +1077,14 @@ class DemoWebControlService:
                     and int(account.credential_generation)
                     == int(request.credential_generation)
                 )
+                # A verified copy with no session EVER issued is awaiting
+                # its browser handoff, not released. Check history first so
+                # first issuance cannot race a stale zero-active count.
+                if account_usable and await self._requests.count_sessions_for_request(request_id) == 0:
+                    raise DemoWebControlError(
+                        "web_cleanup_refused_pending_handoff",
+                        "The verified copy is awaiting its first session.",
+                    )
                 if account_usable and (
                     await self._requests.count_active_sessions_for_request(
                         request_id
