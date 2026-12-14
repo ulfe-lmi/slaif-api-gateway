@@ -55,6 +55,15 @@ vLLM contracts, upstream LLM selectors, packaged public Codex declarations,
 context admission and OpenAI/OpenRouter catalog provenance. Transport route
 names and upstream profile IDs/digests are fictionalized per copy. The same
 upstream profile mapping is used in captured file-backed configuration.
+Captured provider proposals accept their current nested Chat/Responses
+capability blocks and the producer's fixed package safety modes. Package
+capture enumerates the same fixed presets as the dashboard; directories
+outside that addressable set are never opened. Verify the configured file-capture inputs before a full large snapshot
+when preparing a deployment. The snapshot worker
+must use the catalog source owner's UID, with its own credential/custody files
+owned by that UID; source mounts remain read-only and the web process remains
+separate. Packaged completion profile files must not be group/world writable.
+
 Transport fields reuse the strict product parsers; unknown fields, malformed
 contracts and secret-shaped values remain rejected. No displayed selector
 registers a profile or grants forwarding authority. Native video metadata

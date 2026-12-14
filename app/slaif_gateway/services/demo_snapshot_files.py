@@ -1061,6 +1061,26 @@ def _catalog_capabilities_map(value: object, field: str) -> dict[str, bool]:
     return result
 
 
+# The provider proposal producer emits these nested runtime blocks; legacy
+# refresh bundles use the separate flat catalog boolean vocabulary.
+_NORMALIZED_RUNTIME_GROUPS = frozenset({"chat_completions", "responses", "provider_catalog_source"})
+
+
+def _normalized_capabilities_map(value: object, field: str) -> dict[str, object]:
+    from slaif_gateway.schemas.catalog_refresh import CAPABILITY_KEYS
+    from slaif_gateway.services.demo_snapshot_sanitize import _transform_route_capabilities
+
+    if isinstance(value, dict) and set(value) <= CAPABILITY_KEYS:
+        return _catalog_capabilities_map(value, field)
+    if not isinstance(value, dict) or not set(value) <= _NORMALIZED_RUNTIME_GROUPS:
+        raise _unsupported("A normalized capability document has an unknown shape.")
+    try:
+        return json.loads(_transform_route_capabilities(value, b"catalog-display"))
+    except ds.DemoSnapshotError:
+        raise _unsupported("A normalized capability document has an unknown shape.") from None
+
+
+
 def _validated_runtime_capabilities(value: object, field: str) -> dict[str, object]:
     """The sealed route TSV's capabilities cell carries the derived
     RUNTIME capability projection (endpoint-family boolean blocks plus
@@ -1074,6 +1094,8 @@ def _validated_runtime_capabilities(value: object, field: str) -> dict[str, obje
 
     if not isinstance(value, dict):
         raise _unsupported(f"A demo file field has an unexpected shape: {field}")
+    if "provider_catalog_source" in value:
+        return _normalized_capabilities_map(value, field)
     try:
         validate_route_capability_projection(value)
     except Exception:
@@ -1854,7 +1876,7 @@ def _san_normalized_json(raw: bytes, seed: bytes) -> bytes:
                 _str(p, f"{field}.supported_parameters", 64)
                 for p in _list_of(row.get("supported_parameters", ()), f"{field}.supported_parameters")
             ],
-            "capabilities": _catalog_capabilities_map(
+            "capabilities": _normalized_capabilities_map(
                 row.get("capabilities", {}), f"{field}.capabilities"
             ),
             "confidence": _str(row.get("confidence"), f"{field}.confidence", 32),
@@ -1890,7 +1912,7 @@ def _san_normalized_json(raw: bytes, seed: bytes) -> bytes:
             "enabled": _bool(row.get("enabled"), f"{field}.enabled"),
             "visible_in_models": _bool(row.get("visible_in_models"), f"{field}.visible_in_models"),
             "supports_streaming": _bool(row.get("supports_streaming"), f"{field}.supports_streaming"),
-            "capabilities": _catalog_capabilities_map(
+            "capabilities": _normalized_capabilities_map(
                 row.get("capabilities", {}), f"{field}.capabilities"
             ),
             "ready_for_import": _bool(row.get("ready_for_import"), f"{field}.ready_for_import"),
@@ -2047,6 +2069,17 @@ _PACKAGE_MANIFEST_KEYS: frozenset[str] = frozenset(
 )
 
 
+def _package_safety_mode(value: object) -> str:
+    from slaif_gateway.services.provider_catalog_proposal import (
+        OPENROUTER_PACKAGE_ORDER, _package_metadata,
+    )
+
+    known = {"strict", *(_package_metadata(name)[5] for name in OPENROUTER_PACKAGE_ORDER)}
+    if not isinstance(value, str) or value not in known:
+        raise _unsupported("A package safety mode is not recognized.")
+    return value
+
+
 def _san_package_manifest(raw: bytes, seed: bytes) -> bytes:
     doc = _dict_keys(_json_strict(raw), "package_manifest")
     if set(doc) != _PACKAGE_MANIFEST_KEYS:
@@ -2079,7 +2112,7 @@ def _san_package_manifest(raw: bytes, seed: bytes) -> bytes:
             # free text: neither is displayed.
             "include_deprecated": _bool(doc["include_deprecated"], "package_manifest.include_deprecated"),
             "include_ambiguous_capabilities": _bool(doc["include_ambiguous_capabilities"], "package_manifest.include_ambiguous_capabilities"),
-            "safety_mode": _str(doc["safety_mode"], "package_manifest.safety_mode", 32),
+            "safety_mode": _package_safety_mode(doc["safety_mode"]),
             "audio_input_rows": _int(doc["audio_input_rows"], "package_manifest.audio_input_rows", 0, 10**9),
             "audio_output_rows": _int(doc["audio_output_rows"], "package_manifest.audio_output_rows", 0, 10**9),
             "image_input_rows": _int(doc["image_input_rows"], "package_manifest.image_input_rows", 0, 10**9),
@@ -2542,20 +2575,12 @@ def capture_catalog(capture: _Capture, seed: bytes) -> None:
                     if packages_fd is None:
                         continue
                     try:
-                        for preset in _listdir_held(packages_fd):
-                            # Fixed product preset vocabulary only; any
-                            # other directory name is not an addressable
-                            # package and is refused.
-                            if preset not in OPENROUTER_PACKAGE_ORDER:
-                                raise ds.DemoSnapshotError(
-                                    CODE_FILES_SOURCE_UNSUPPORTED,
-                                    "A configured catalog package preset is unknown."
-                                )
-                            preset_fd = os.open(
-                                preset,
-                                os.O_RDONLY | os.O_NOFOLLOW | os.O_DIRECTORY,
-                                dir_fd=packages_fd,
-                            )
+                        # Match the dashboard's fixed-preset enumeration.
+                        # Non-addressable directories are never opened/read.
+                        for preset in OPENROUTER_PACKAGE_ORDER:
+                            preset_fd = _held_subdir(packages_fd, preset)
+                            if preset_fd is None:
+                                continue
                             try:
                                 for name in _listdir_held(preset_fd):
                                     if name in _PACKAGE_FILE_NAMES:
@@ -3107,7 +3132,10 @@ def _verify_tsv_policy(kind: str, data: bytes) -> None:
                     CODE_FILES_VERIFY_FAILED,
                     "A display leaf row has an unexpected shape.",
                 ) from None
-            _v_nested_capabilities()(value)
+            if isinstance(value, dict) and "provider_catalog_source" in value:
+                _v_normalized_caps()(value)
+            else:
+                _v_nested_capabilities()(value)
 
 
 # --- per-kind display shape specs (the verifier re-proves these) ------------
@@ -3353,6 +3381,24 @@ def _v_catalog_caps():
         for key, item in value.items():
             if type(item) is not bool or key not in CAPABILITY_KEYS:
                 raise _v_unexpected()
+
+    return check
+
+
+def _v_normalized_caps():
+    from slaif_gateway.schemas.catalog_refresh import CAPABILITY_KEYS
+    from slaif_gateway.services.demo_snapshot_sanitize import _verify_route_capabilities
+
+    def check(value: object) -> None:
+        if isinstance(value, dict) and set(value) <= CAPABILITY_KEYS:
+            _v_catalog_caps()(value)
+            return
+        if (
+            not isinstance(value, dict)
+            or not set(value) <= _NORMALIZED_RUNTIME_GROUPS
+            or not _verify_route_capabilities(value, frozenset())
+        ):
+            raise _v_unexpected()
 
     return check
 
@@ -3932,7 +3978,7 @@ def _v_doc_normalized(document: dict[str, object]) -> None:
                     "knowledge_cutoff": _v_opt_str(32),
                     "supports_streaming": _v_opt_bool(),
                     "supported_parameters": _v_str_list(64, 64),
-                    "capabilities": _v_catalog_caps(),
+                    "capabilities": _v_normalized_caps(),
                     "confidence": _v_str(32),
                 }
             ),
@@ -3962,7 +4008,7 @@ def _v_doc_normalized(document: dict[str, object]) -> None:
                     "enabled": _v_bool(),
                     "visible_in_models": _v_bool(),
                     "supports_streaming": _v_bool(),
-                    "capabilities": _v_catalog_caps(),
+                    "capabilities": _v_normalized_caps(),
                     "ready_for_import": _v_bool(),
                     "confidence": _v_str(32),
                 }
@@ -4051,7 +4097,7 @@ def _v_doc_package_manifest(document: dict[str, object]) -> None:
             "generated_at": _v_iso(),
             "include_deprecated": _v_bool(),
             "include_ambiguous_capabilities": _v_bool(),
-            "safety_mode": _v_str(32),
+            "safety_mode": _package_safety_mode,
             "audio_input_rows": _v_int(0, _MAX_ROWS),
             "audio_output_rows": _v_int(0, _MAX_ROWS),
             "image_input_rows": _v_int(0, _MAX_ROWS),
