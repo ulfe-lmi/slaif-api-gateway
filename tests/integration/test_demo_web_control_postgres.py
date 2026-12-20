@@ -599,6 +599,13 @@ def test_restricted_role_service_lifecycle(
             )
         assert facts is not None and facts.is_enabled is True
 
+        # WORKER: a just-verified copy must survive cleanup before the
+        # browser has issued its first session (the real polling handoff).
+        async with worker_factory() as session:
+            with pytest.raises(DemoWebControlError) as exc:
+                await DemoWebControlService(session).mark_cleanup_pending(request_id=created.id)
+            assert exc.value.code == "web_cleanup_refused_pending_handoff"
+
         # WEB: issue a session (raw token returned once)
         async with web_factory() as session, session.begin():
             issued = await DemoWebControlService(session).create_session(

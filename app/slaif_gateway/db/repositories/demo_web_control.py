@@ -244,6 +244,14 @@ class DemoWebControlRepository:
         result = await self._session.execute(statement)
         return result.scalar_one_or_none()
 
+    async def count_sessions_for_request(self, request_id: uuid.UUID) -> int:
+        """Include revoked rows to distinguish unclaimed from released copies."""
+        result = await self._session.execute(
+            select(func.count(DemoWebSession.id))
+            .where(DemoWebSession.request_id == request_id)
+        )
+        return int(result.scalar_one())
+
     async def count_active_sessions_for_request(self, request_id: uuid.UUID) -> int:
         """Count of live (non-revoked) sessions bound to one request."""
         result = await self._session.execute(

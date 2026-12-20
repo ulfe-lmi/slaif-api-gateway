@@ -61,6 +61,9 @@ from pathlib import Path
 import asyncpg
 
 from slaif_gateway.services import demo_snapshot as ds
+from slaif_gateway.services.demo_route_capabilities import (
+    DISPLAY_GROUPS, project as _project_display_group, selectors_valid,
+)
 
 # 224-r: the recognized clone-receipt vocabulary (objective 208). The
 # sanitizer reuses the product's own receipt key and validity-mode
@@ -85,7 +88,6 @@ from slaif_gateway.modules.servers.vllm_chat_video import (
 )
 from slaif_gateway.schemas.provider_route_configuration import (
     KNOWN_CAPABILITY_GROUPS as _RC_KNOWN_GROUPS,
-    PRESERVED_CONTRACT_GROUPS as _RC_TRANSPORT_GROUPS,
 )
 from slaif_gateway.services.audio_route_capabilities import (
     AUDIO_ENDPOINT_CAPABILITIES_KEY as _RC_AUDIO_KEY,
@@ -503,8 +505,8 @@ JJ = "JJ"
 #      model_routes.capabilities grammar (booleans/numbers/enums
 #      preserved; completion_service.profile fictionalized per copy;
 #      compaction route UUIDs remapped to the copied route ids).
-#      Transport groups (local_coding/local_coding_vllm/upstream_llm)
-#      fail closed (documented limit).
+#      Installed transport/profile/catalog groups use closed display
+#      projections; identifiers and profile digests are fictionalized.
 RC = "RC"
 JU = "JU"
 KR = "KR"
@@ -1737,7 +1739,7 @@ _REVIEWED_CONSTRAINT_TOTAL = 217
 _REVIEWED_CONSTRAINT_COUNTS: dict[str, int] = {"c": 96, "f": 64, "p": 34, "u": 23}
 
 # ---------------------------------------------------------------------------
-# Bounded execution limits (fixed, reviewed; not operator-configurable)
+# Bounded execution defaults (row admission is operator-configurable)
 # ---------------------------------------------------------------------------
 
 _MAX_ROWS_PER_TABLE = 100_000
@@ -1882,17 +1884,15 @@ def _jj_is_valid(table: str, column: str, raw: object) -> bool:
 #     its 223 completion-choice leaf;
 #   - codex_compaction_compatible_route_ids are remapped with the SAME
 #     per-copy UUID law as every other route id (list order kept);
-#   - the preserved transport groups (local_coding, local_coding_vllm,
-#     upstream_llm) fail closed: they carry configuration secrets or
-#     operator transport-profile references that cannot be safely
-#     projected in this stage (documented limit);
+#   - installed transport/profile/catalog metadata is projected through
+#     demo_route_capabilities with fictional identifiers and strict schemas;
 #   - unknown groups, unknown flags, wrong types, oversized documents and
 #     recognized secret shapes fail closed, exactly like the installed
 #     configuration law.
 # ---------------------------------------------------------------------------
 
 _RC_MAX_BYTES = 64 * 1024  # same envelope as the capabilities file contract
-_RC_MAX_GROUPS = len(_RC_KNOWN_GROUPS)
+_RC_MAX_GROUPS = len(_RC_KNOWN_GROUPS | DISPLAY_GROUPS)
 
 _RC_EMBED_FLAGS = frozenset({_RC_EMBED_ON, _RC_EMBED_DIM})
 _RC_REALTIME_FLAGS = frozenset(
@@ -1997,15 +1997,16 @@ def _transform_route_capabilities(value: object, seed: bytes) -> str:
         raise _rc_reject()
     # Installed conflict law: the completion-service selector conflicts
     # with the native video contract (validate_capabilities_document).
-    if _RC_PROFILE_KEY in value and "vllm_chat_video" in value:
+    if not selectors_valid(value):
         raise _rc_reject()
     out: dict[str, object] = {}
     for group, raw in value.items():
-        if group in _RC_TRANSPORT_GROUPS:
-            # Documented limit: preserved transport blocks are not
-            # projected into the demo copy.
-            raise _rc_reject()
-        if group == _RC_CHAT_KEY:
+        if group in DISPLAY_GROUPS:
+            try:
+                out[group] = _project_display_group(group, raw, seed)
+            except Exception:
+                raise _rc_reject() from None
+        elif group == _RC_CHAT_KEY:
             try:
                 out[group] = _rc_validate_chat_block(raw)
             except Exception:
@@ -2097,13 +2098,13 @@ def _verify_route_capabilities(
     # selector conflicts with the native video contract. A tampered stored
     # document carrying both must fail even though each group alone would
     # pass its per-group re-proof.
-    if _RC_PROFILE_KEY in value and "vllm_chat_video" in value:
+    if not selectors_valid(value):
         return False
     for group, raw in value.items():
         try:
-            if group in _RC_TRANSPORT_GROUPS:
-                return False
-            if group == _RC_CHAT_KEY:
+            if group in DISPLAY_GROUPS:
+                _project_display_group(group, raw, b"", stored=True)
+            elif group == _RC_CHAT_KEY:
                 _rc_validate_chat_block(raw)
             elif group == _RC_RESPONSES_KEY:
                 _rc_validate_responses_block(raw)
@@ -2566,8 +2567,11 @@ async def _column_md5(
         f"COALESCE({_q(c)}::text, E'\\N')" for c in columns
     )
     row = await conn.fetchrow(
+        # Bound the sorted/aggregated material to 32 bytes per row rather
+        # than concatenating whole JSON/text payloads. Both independent
+        # passes use the same multiset proof, retaining duplicate counts.
         f"SELECT md5(coalesce(string_agg(r, '|' ORDER BY r), '')) AS h "
-        f"FROM (SELECT ({expr}) AS r FROM public.{_q(table)}) z"
+        f"FROM (SELECT md5({expr}) AS r FROM public.{_q(table)}) z"
     )
     return str(row["h"])
 
@@ -2629,6 +2633,9 @@ async def _capture_prestate(
     inventory: dict[str, object],
     seed: bytes,
     deadline: float,
+    *,
+    max_rows_per_table: int = _MAX_ROWS_PER_TABLE,
+    max_total_rows: int = _MAX_TOTAL_ROWS,
 ) -> dict[str, object]:
     """Capture the private pre-state with bounded, ordered work.
 
@@ -2651,14 +2658,14 @@ async def _capture_prestate(
     for table in sorted(tables):
         _ensure_before_deadline(deadline)
         n = int(await conn.fetchval(f"SELECT count(*) FROM public.{_q(table)}"))
-        if n > _MAX_ROWS_PER_TABLE:
+        if n > max_rows_per_table:
             raise ds.DemoSnapshotError(
                 ds.CODE_SANITIZE_FAILED,
                 "Demo copy table exceeded the bounded row budget.",
             )
         counts[table] = n
         total += n
-        if total > _MAX_TOTAL_ROWS:
+        if total > max_total_rows:
             raise ds.DemoSnapshotError(
                 ds.CODE_SANITIZE_FAILED,
                 "Demo copy exceeded the bounded total row budget.",
@@ -2762,6 +2769,7 @@ async def _capture_prestate(
                 seed, new_id, _canonical_json(expected)
             )
     return {
+        "max_rows_per_table": max_rows_per_table,
         "tables": tables,
         "pk": pk,
         "stats": stats,
@@ -3334,29 +3342,37 @@ async def _run_sanitizer_tx(
             row_count = int(
                 await conn.fetchval(f"SELECT count(*) FROM public.{_q(table)}")
             )
-            if row_count > _MAX_ROWS_PER_TABLE:
+            if row_count > pre.get("max_rows_per_table", _MAX_ROWS_PER_TABLE):
                 raise ds.DemoSnapshotError(
                     ds.CODE_SANITIZE_FAILED,
                     "Demo copy table exceeded the bounded row budget.",
                 )
-            rows = await conn.fetch(fetch_sql)
-            if len(rows) > _MAX_ROWS_PER_TABLE:
-                raise ds.DemoSnapshotError(
-                    ds.CODE_SANITIZE_FAILED,
-                    "Demo copy table exceeded the bounded row budget.",
-                )
-            n_set = len(plan.set_cols)
+            # One set-based update per bounded batch avoids one database
+            # execution per history row. Types come exclusively from the
+            # already verified catalog signature, never request input.
+            bindings = (*plan.set_cols, *plan.pk)
+            names = [f"c{i}" for i in range(len(bindings))]
+            arrays = ", ".join(
+                f"${i + 1}::{columns[c][0]}[]" for i, c in enumerate(bindings)
+            )
             assignments = ", ".join(
-                f"{_q(c)} = ${i + 1}" for i, c in enumerate(plan.set_cols)
+                f"{_q(c)} = v.{_q(names[i])}" for i, c in enumerate(plan.set_cols)
             )
             where = " AND ".join(
-                f"{_q(c)} = ${n_set + i + 1}" for i, c in enumerate(plan.pk)
+                f"target.{_q(c)} = v.{_q(names[len(plan.set_cols) + i])}"
+                for i, c in enumerate(plan.pk)
             )
             update_sql = (
-                f"UPDATE public.{_q(table)} SET {assignments} WHERE {where}"
+                f"UPDATE public.{_q(table)} AS target SET {assignments} "
+                f"FROM unnest({arrays}) AS v({', '.join(_q(n) for n in names)}) WHERE {where}"
             )
-            for start in range(0, len(rows), _EXECUTE_CHUNK):
-                chunk = rows[start : start + _EXECUTE_CHUNK]
+            # A server-side cursor keeps a stable statement snapshot even
+            # while the primary keys are remapped. Never paginate on the
+            # changing key or materialize all wide rows in worker memory.
+            scan_name = _q("demo_scan_" + table)
+            await conn.execute(f"DECLARE {scan_name} NO SCROLL CURSOR FOR " + fetch_sql)
+            start = 0
+            while chunk := await conn.fetch(f"FETCH FORWARD {_EXECUTE_CHUNK} FROM {scan_name}"):
                 params: list[tuple[object, ...]] = []
                 for local_index, row in enumerate(chunk):
                     values: list[object] = []
@@ -3376,8 +3392,19 @@ async def _run_sanitizer_tx(
                         )
                     values.extend(row[c] for c in plan.pk)
                     params.append(tuple(values))
-                await conn.executemany(update_sql, params)
+                vectors = [list(values) for values in zip(*params)]
+                result = await conn.execute(update_sql, *vectors)
+                if result != f"UPDATE {len(chunk)}":
+                    raise ds.DemoSnapshotError(
+                        ds.CODE_SANITIZE_FAILED, "Demo copy batch update was incomplete."
+                    )
+                start += len(chunk)
                 _ensure_before_deadline(deadline)
+            # Close the portal before FK recreation: PostgreSQL forbids
+            # ALTER TABLE while this transaction still holds its cursor.
+            await conn.execute(f"CLOSE {scan_name}")
+            if start != row_count:
+                raise ds.DemoSnapshotError(ds.CODE_SANITIZE_FAILED, "Demo copy row scan was incomplete.")
         for fk in foreign_keys:
             await conn.execute(_fk_recreate_sql(fk))
             _ensure_before_deadline(deadline)
@@ -4010,7 +4037,11 @@ async def _sanitize_copy_async(
     try:
         inventory = await _inventory_catalog(conn)
         _check_catalog(inventory)
-        pre = await _capture_prestate(conn, inventory, seed, deadline)
+        pre = await _capture_prestate(
+            conn, inventory, seed, deadline,
+            max_rows_per_table=config.max_rows_per_table,
+            max_total_rows=config.max_total_rows,
+        )
     except ds.DemoSnapshotError as exc:
         return _record_failure(job_dir, manifest, exc.code)
     except Exception:

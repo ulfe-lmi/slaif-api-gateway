@@ -517,6 +517,10 @@ class Settings(BaseSettings):
     DEMO_SNAPSHOT_RETENTION_SECONDS: int = 3600
     # Finite copy budget enforced on every run (oldest first).
     DEMO_SNAPSHOT_MAX_COPIES: int = 4
+    # Sanitizer admission remains finite; deployments may size these for
+    # their full snapshot without changing the shipped defaults.
+    DEMO_SNAPSHOT_MAX_ROWS_PER_TABLE: int = Field(default=100_000, ge=1, le=5_000_000)
+    DEMO_SNAPSHOT_MAX_TOTAL_ROWS: int = Field(default=500_000, ge=1, le=20_000_000)
     # Objective 223: bounded file-backed capture of admin-visible
     # file sources for one private snapshot. These finite caps guard the
     # in-memory capture phase; per-file acceptance still uses the
