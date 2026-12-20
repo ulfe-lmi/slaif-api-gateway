@@ -284,6 +284,7 @@ class CodexProfileData:
     max_declaration_bytes: int
     replay_limits: tuple[tuple[str, int], ...]
     dialect: DialectRules
+    client_metadata_keys: frozenset[str] | None
     digest: str
 
     def classify_namespace_name(self, name: object) -> str | None:
@@ -395,6 +396,8 @@ def _validate_document(document: object) -> CodexProfileData:
     fields = _TOP_LEVEL_FIELDS | {"dialect"} if schema_version == 2 else _TOP_LEVEL_FIELDS
     if schema_version == 2 and "replay_limits" in top:
         fields = fields | {"replay_limits"}
+    if schema_version == 2 and "client_metadata_keys" in top:
+        fields = fields | {"client_metadata_keys"}
     if set(top) != fields:
         raise _fail("schema_invalid", "The Codex compatibility profile fields are invalid.")
 
@@ -560,6 +563,21 @@ def _validate_document(document: object) -> CodexProfileData:
         for namespace, name, _ in dialect.custom_tools
     ):
         raise _fail("dialect_rule_invalid", "Custom dialect tools must use declared builtin namespaces.")
+    client_metadata_keys = None
+    if "client_metadata_keys" in top:
+        keys = top["client_metadata_keys"]
+        if (
+            not isinstance(keys, list)
+            or len(keys) > 32
+            or any(
+                not isinstance(key, str)
+                or re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", key) is None
+                for key in keys
+            )
+            or len(set(keys)) != len(keys)
+        ):
+            raise _fail("schema_invalid", "The Codex client metadata allowlist is invalid.")
+        client_metadata_keys = frozenset(keys)
     digest = canonical_profile_digest(top)
     return CodexProfileData(
         schema_version=schema_version,
@@ -586,6 +604,7 @@ def _validate_document(document: object) -> CodexProfileData:
         max_declaration_bytes=limit_values["max_declaration_bytes"],
         replay_limits=tuple(sorted(replay_limits.items())),
         dialect=dialect,
+        client_metadata_keys=client_metadata_keys,
         digest=digest,
     )
 

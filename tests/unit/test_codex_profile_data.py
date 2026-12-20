@@ -418,3 +418,24 @@ def test_loaded_profile_never_reads_at_request_time() -> None:
     assert facts["revision"] == "8"
     assert facts["digest"] == PACKAGED_PROFILE_DIGEST
     assert facts["builtin_names"] == "functions,multi_agent_v1"
+
+
+@pytest.mark.parametrize("names", [[], ["originator", "parent_turn_id"]])
+def test_configured_metadata_allowlist_controls_policy(names):
+    from slaif_gateway.modules.clients.codex_0162 import _build_policy_spec
+
+    raw = json.loads(Path("app/slaif_gateway/modules/clients/profiles/codex-0.167.1.json").read_text())
+    original_digest = canonical_profile_digest(raw)
+    raw["client_metadata_keys"] = names
+    profile = _parse(raw)
+    spec = _build_policy_spec(profile)
+    assert spec.client_metadata_keys == frozenset(names)
+    assert spec.max_client_metadata_keys == len(names)
+    assert profile.digest != original_digest
+
+
+@pytest.mark.parametrize("names", [None, ["originator", "originator"], ["*"], ["a" * 65]])
+def test_invalid_metadata_allowlist_is_rejected(names):
+    raw = json.loads(Path("app/slaif_gateway/modules/clients/profiles/codex-0.167.1.json").read_text())
+    raw["client_metadata_keys"] = names
+    _expect_code(json.dumps(raw), "schema_invalid")
