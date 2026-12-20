@@ -291,8 +291,13 @@ def _taxonomy_for_profile(profile: CodexProfileData):
 
 def _build_policy_spec(profile: CodexProfileData) -> ResponsesClientPolicySpec:
     positional_history = "codex_tool_history_positional_updates" in profile.dialect.features
+    metadata_keys = profile.client_metadata_keys
+    if metadata_keys is None:
+        metadata_keys = CODEX_0149_POLICY_SPEC.client_metadata_keys
     return replace(
         CODEX_0149_POLICY_SPEC,
+        client_metadata_keys=metadata_keys,
+        max_client_metadata_keys=len(metadata_keys),
         # ResponseItem in the pinned 0.167.1 protocol includes optional
         # result identities. Frozen pre-history profiles retain their fields.
         function_call_output_fields=(

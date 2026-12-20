@@ -1681,3 +1681,35 @@ schema, route or quota change. It does not recover missing replay references.
 Evidence covers synthetic sequencing and adapter-consumer tests plus real
 PostgreSQL replay/accounting with mocked provider HTTP; it is not a broader
 Codex or live-backend qualification claim.
+
+Schema 2 Codex compatibility profiles can set `client_metadata_keys` to an
+explicit list of up to 32 unique lowercase ASCII names (at most 64 bytes each,
+starting with a letter, with digits, underscores and hyphens allowed). The
+gateway derives the count limit from this list. Omission preserves the
+historical allowlist, and an empty list accepts only an empty metadata object.
+Value and aggregate byte limits still apply. The gateway drops approved
+metadata before forwarding. The list participates in the profile digest.
+
+The HTTP Responses request builder in Codex 0.179.0 uses these names, including
+optional subagent and parent-turn fields:
+
+```json
+{
+  "client_metadata_keys": [
+    "x-codex-installation-id",
+    "originator",
+    "session_id",
+    "thread_id",
+    "x-codex-window-id",
+    "turn_id",
+    "x-openai-subagent",
+    "x-codex-parent-thread-id",
+    "parent_turn_id",
+    "root_turn_id",
+    "x-codex-turn-metadata"
+  ]
+}
+```
+
+This list describes the HTTP metadata envelope. Other parts of the client
+protocol require separate qualification before deploying a new profile pin.
